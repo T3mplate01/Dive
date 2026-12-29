@@ -1,6 +1,9 @@
 // A short sound when Dive starts to listen and when it stops, for who wants to hear it.
-use crate::engine::{Shared, cmd, lock, wav};
+#[cfg(target_os = "macos")]
+use crate::engine::cmd;
+use crate::engine::{Shared, lock, wav};
 use crate::prefs;
+#[cfg(target_os = "macos")]
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -33,9 +36,10 @@ pub fn play(sh: &Shared, up: bool) {
         return;
     }
     *lock(&UNTIL) = Some(Instant::now() + LASTS);
-    let mut c = cmd("afplay");
-    c.arg(file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    std::thread::spawn(move || c.status());
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || cmd("afplay").arg(file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
+    #[cfg(windows)]
+    std::thread::spawn(move || crate::wave::play(&file));
 }
 
 #[cfg(test)]

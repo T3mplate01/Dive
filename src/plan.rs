@@ -90,7 +90,7 @@ fn spelled(step: &Value) -> Vec<Value> {
         s["args"][k] = v;
         vec![s]
     };
-    let calendar = |script: Option<String>, did: &str| script.map_or_else(|| step(verb, json!({})), |s| step("applescript", json!({ "script": s, "said": did })));
+    let calendar = |script: Option<String>, did: &str| script.map_or_else(|| step(verb, json!({})), |s| step(events::BY[0], json!({ events::BY[1]: s, "said": did })));
     match verb {
         "open" if name.starts_with(['/', '~']) => vec![step("open", json!({ "path": name }))],
         "open" if name.starts_with("settings ") => vec![step("open", json!({ "settings": name["settings ".len()..].trim() }))],

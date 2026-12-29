@@ -1787,7 +1787,7 @@ pub fn run(sh: &Shared, q: &Quick) -> Option<Result<String, String>> {
                 return None;
             }
             let script = crate::events::shift(&format!("{title} = {to}"))?;
-            let r = mcp::step("applescript", &json!({ "script": script }));
+            let r = mcp::step(crate::events::BY[0], &json!({ crate::events::BY[1]: script }));
             r.inspect_err(|e| sh.log(format!("Left the event to the AI: {}", one_line(e, 90)))).ok()?;
             Ok(format!("Moved {title} to {to}"))
         }

@@ -1,8 +1,18 @@
 // The tabs of the user's own browser.
 use crate::engine::one_line;
-use crate::mac::{self, quote};
-use crate::{ax, game, private, quick};
+use crate::mac;
+#[cfg(target_os = "macos")]
+use crate::mac::quote;
+#[cfg(target_os = "macos")]
+use crate::private;
+use crate::{ax, game, quick};
 use serde_json::{Value, json};
+
+#[cfg(windows)]
+#[path = "win/tabs.rs"]
+mod system;
+#[cfg(windows)]
+use system::{close, go, known, tabs};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Tab {
@@ -27,17 +37,17 @@ pub fn act(a: &Value) -> Result<String, String> {
             let want = a["to"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or("To which tab? Give to: words of its title or address")?;
             let all = tabs(&app)?;
             let t = matching(&all, want).ok_or(format!("No tab in {app} is about \"{want}\""))?;
-            mac::applescript(&show(&app, t))?;
+            go(&app, t)?;
             Ok(format!("In front now: {}", one_line(&t.title, 80)))
         }
         "close_same" => {
-            let all = tabs(&app)?;
+            let all = known(&app)?;
             let twice = same(&all);
             if twice.is_empty() {
                 return Ok("No page is open twice".into());
             }
             for t in &twice {
-                mac::applescript(&format!("tell application {} to close tab {} of window {}", quote(&app), t.n, t.window))?;
+                close(&app, t)?;
             }
             Ok(format!("Closed {} tabs that were open twice: {}", twice.len(), one_line(&twice.iter().map(|t| t.title.as_str()).collect::<Vec<_>>().join(", "), 300)))
         }
@@ -65,7 +75,7 @@ pub fn read(a: &Value) -> Result<String, String> {
 }
 
 fn browser(a: &Value) -> Result<String, String> {
-    let known = |n: &str| quick::BROWSERS.contains(&n.to_lowercase().as_str()) && !["firefox"].contains(&n.to_lowercase().as_str());
+    let known = |n: &str| quick::BROWSERS.contains(&n.to_lowercase().as_str()) && (cfg!(windows) || !["firefox"].contains(&n.to_lowercase().as_str()));
     if let Some(app) = a["app"].as_str().filter(|n| !n.trim().is_empty()) {
         let name = mac::find_app(app).map_or(app.to_string(), |f| f.0);
         return if known(&name) { Ok(name) } else { Err(format!("{name} does not tell about its tabs")) };
@@ -75,6 +85,7 @@ fn browser(a: &Value) -> Result<String, String> {
     front.or_else(|| mac::browser().map(|b| b.0).filter(|n| known(n) && open.iter().any(|o| o.1 == *n))).or_else(|| open.iter().map(|o| o.1.clone()).find(|n| known(n))).ok_or("No browser is open that tells about its tabs".into())
 }
 
+#[cfg(target_os = "macos")]
 fn asking(app: &str) -> String {
     let safari = app.eq_ignore_ascii_case("safari");
     let (title, front, open) = if safari { ("name", "index of current tab of w", "true") } else { ("title", "active tab index of w", "(mode of w is not \"incognito\")") };
@@ -101,6 +112,7 @@ return all"#,
     )
 }
 
+#[cfg(target_os = "macos")]
 fn told(said: &str) -> Vec<Tab> {
     said.lines().filter_map(|l| {
         let mut p = l.splitn(5, '\u{1f}');
@@ -109,6 +121,7 @@ fn told(said: &str) -> Vec<Tab> {
     }).collect()
 }
 
+#[cfg(target_os = "macos")]
 fn tabs(app: &str) -> Result<Vec<Tab>, String> {
     let mut c = crate::engine::cmd("osascript");
     c.arg("-e").arg(asking(app));
@@ -116,6 +129,21 @@ fn tabs(app: &str) -> Result<Vec<Tab>, String> {
     let mut all = told(&said);
     all.retain(|t| !private::is(app, &t.title) && game::page(&t.url).is_ok());
     if all.is_empty() { Err(format!("{app} has no tabs open that you may see")) } else { Ok(all) }
+}
+
+#[cfg(target_os = "macos")]
+fn known(app: &str) -> Result<Vec<Tab>, String> {
+    tabs(app)
+}
+
+#[cfg(target_os = "macos")]
+fn go(app: &str, t: &Tab) -> Result<(), String> {
+    mac::applescript(&show(app, t)).map(drop)
+}
+
+#[cfg(target_os = "macos")]
+fn close(app: &str, t: &Tab) -> Result<(), String> {
+    mac::applescript(&format!("tell application {} to close tab {} of window {}", quote(app), t.n, t.window)).map(drop)
 }
 
 fn matching<'a>(all: &'a [Tab], want: &str) -> Option<&'a Tab> {
@@ -139,6 +167,7 @@ fn same(all: &[Tab]) -> Vec<Tab> {
     twice
 }
 
+#[cfg(target_os = "macos")]
 fn show(app: &str, t: &Tab) -> String {
     let pick = if app.eq_ignore_ascii_case("safari") { format!("set current tab of window {} to tab {} of window {}", t.window, t.n, t.window) } else { format!("set active tab index of window {} to {}", t.window, t.n) };
     format!("tell application {}\n{pick}\nset index of window {} to 1\nactivate\nend tell", quote(app), t.window)
@@ -202,6 +231,7 @@ mod tests {
         Tab { window, n, front, url: url.into(), title: title.into() }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn reads_what_a_browser_tells() {
         let all = told("1\u{1f}1\u{1f}false\u{1f}https://a.nl/x\u{1f}A, B\n1\u{1f}2\u{1f}true\u{1f}https://b.nl\u{1f}\nbad line\n");

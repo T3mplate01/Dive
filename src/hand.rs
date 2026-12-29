@@ -5,6 +5,9 @@ use crate::{ax, gate, later, mac, memory, paint, scribe};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(windows)]
+use crate::pipe::{UnixListener, UnixStream};
+#[cfg(target_os = "macos")]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
@@ -20,7 +23,7 @@ fn still_ms(sh: &Shared) -> u64 {
     }
 }
 // Where the cursor rests: under the logo at the top middle.
-const HOME_Y: f64 = 64.0;
+const HOME_Y: f64 = crate::panel::TOP + 26.0;
 // How far the middle of the logo is from the side of the screen, in a corner.
 const CORNER: f64 = 38.0;
 
@@ -61,6 +64,7 @@ pub fn serve(sh: std::sync::Arc<Shared>) {
         Ok(l) => l,
         Err(e) => return sh.log(format!("Dive's own cursor is off: {e}")),
     };
+    #[cfg(target_os = "macos")]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));

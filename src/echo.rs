@@ -2,6 +2,7 @@
 use crate::engine::lock;
 use crate::sight::{Seen, Sight};
 use std::collections::VecDeque;
+#[cfg(target_os = "macos")]
 use std::ffi::c_void;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,16 +22,22 @@ const REST: f32 = 0.12;
 
 type Loud = [f32; BANDS];
 
+#[cfg(windows)]
+pub use crate::wave::playing;
+
+#[cfg(target_os = "macos")]
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
     fn AudioObjectGetPropertyDataSize(object: u32, what: *const [u32; 3], n: u32, extra: *const c_void, size: *mut u32) -> i32;
     fn AudioObjectGetPropertyData(object: u32, what: *const [u32; 3], n: u32, extra: *const c_void, size: *mut u32, data: *mut c_void) -> i32;
 }
 
+#[cfg(target_os = "macos")]
 pub const fn code(s: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*s)
 }
 
+#[cfg(target_os = "macos")]
 fn ask(object: u32, what: &[u8; 4]) -> Vec<u32> {
     let what = [code(what), code(b"glob"), 0];
     let mut size = 0u32;
@@ -46,6 +53,7 @@ fn ask(object: u32, what: &[u8; 4]) -> Vec<u32> {
 }
 
 // Whether another program has the speakers in use.
+#[cfg(target_os = "macos")]
 pub fn playing() -> bool {
     let me = std::process::id();
     ask(1, b"prs#").into_iter().any(|p| ask(p, b"piro") == [1] && ask(p, b"ppid") != [me])
