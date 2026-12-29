@@ -892,7 +892,7 @@ fn called_back() -> bool {
     if lock(&STOPPED).is_some_and(|s| lock(&CAME).is_none_or(|c| c <= s)) {
         return true;
     }
-    std::os::unix::process::parent_id() == 1 || lock(&TAKEN_BACK).contains(&current)
+    crate::engine::orphaned() || lock(&TAKEN_BACK).contains(&current)
 }
 
 pub fn serve(mind: bool) {
@@ -902,6 +902,8 @@ pub fn serve(mind: bool) {
     FOR_MIND.store(mind, SeqCst);
     FOR_AI.store(!mind, SeqCst);
     if !mind {
+        #[cfg(windows)]
+        std::thread::spawn(mac::shell_ready);
         std::thread::spawn(|| hand::on_stop(|| *lock(&STOPPED) = Some(Instant::now())));
     }
     std::thread::spawn(move || {

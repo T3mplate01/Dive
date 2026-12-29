@@ -1,23 +1,31 @@
-name: Windows
+name: windows
 on:
   push:
     branches: [windows]
+concurrency:
+  group: windows
+  cancel-in-progress: true
+env:
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_INCREMENTAL: "0"
 jobs:
-  build:
+  test:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - name: What this machine has
-        shell: pwsh
-        run: |
-          [System.Environment]::OSVersion.VersionString
-          (Get-CimInstance Win32_OperatingSystem).Caption
-          rustc --version
-          query session
-          (Get-Process -Id $PID).SessionId
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' | Select pv
-          Get-WmiObject Win32_SoundDevice | Select Name
-          Get-Process explorer -ErrorAction SilentlyContinue
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-${{ hashFiles('Cargo.lock') }}-
+            windows-
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --no-run
+      - name: unit tests
+        run: cargo test --release --locked -- --test-threads=4
+        timeout-minutes: 10

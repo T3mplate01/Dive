@@ -1,6 +1,7 @@
 // Dive's own browser, out of the user's sight and with its own logins, and a hidden page for looking things up.
 use crate::engine::{self, Shared, lock, one_line};
 use crate::{gate, hand, mac};
+#[cfg(target_os = "macos")]
 use objc2::{msg_send, runtime::AnyObject};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -10,9 +11,12 @@ use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget};
+#[cfg(target_os = "macos")]
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS, WindowExtMacOS};
 use tao::window::{Window, WindowBuilder, WindowId};
-use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, PermissionResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewExtMacOS};
+use wry::{BackgroundThrottlingPolicy, NewWindowResponse, PageLoadEvent, PermissionResponse, Rect, WebView};
+#[cfg(target_os = "macos")]
+use wry::{WebViewBuilder, WebViewBuilderExtDarwin, WebViewExtMacOS};
 
 pub enum Do {
     Open(String),
@@ -39,8 +43,19 @@ static USED: Mutex<Option<Instant>> = Mutex::new(None);
 
 const BAR: f64 = 56.0;
 // It is the same engine as Safari; without this, sites take it for an old browser.
+#[cfg(target_os = "macos")]
 const AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 const READ: &str = include_str!("../ui/read.js");
+
+#[cfg(target_os = "macos")]
+fn view<'a>() -> WebViewBuilder<'a> {
+    crate::panel::view().with_user_agent(AGENT).with_on_web_content_process_terminate_handler(|| {
+        post(Do::Reload);
+    })
+}
+
+#[cfg(windows)]
+use crate::panel::view;
 
 pub fn connect(post: Post) {
     let _ = POST.set(post);
@@ -102,7 +117,7 @@ impl Browser {
             .with_background_color((10, 10, 15, 255))
             .build(target)
             .map_err(|e| e.to_string())?;
-        let bar = WebViewBuilder::new()
+        let bar = crate::panel::view()
             .with_html(include_str!("../ui/browser.html"))
             .with_ipc_handler(|r: wry::http::Request<String>| {
                 let m: Value = serde_json::from_str(r.body()).unwrap_or(Value::Null);
@@ -116,9 +131,8 @@ impl Browser {
             })
             .build_as_child(&window)
             .map_err(|e| e.to_string())?;
-        let page = WebViewBuilder::new()
+        let page = view()
             .with_html(include_str!("../ui/start.html"))
-            .with_user_agent(AGENT)
             .with_back_forward_navigation_gestures(true)
             .with_accept_first_mouse(true)
             .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
@@ -139,16 +153,15 @@ impl Browser {
             .with_on_page_load_handler(|e, _| {
                 let loading = matches!(e, PageLoadEvent::Started);
                 CAME.fetch_or(loading, SeqCst);
+                #[cfg(windows)]
+                LOADING.store(loading, SeqCst);
                 post(Do::Changed(Some(loading)));
-            })
-            .with_on_web_content_process_terminate_handler(|| {
-                post(Do::Reload);
             })
             .build_as_child(&window)
             .map_err(|e| e.to_string())?;
         let b = Self { window, bar, page };
         b.lay_out();
-        crate::never_hidden(&b.page);
+        crate::panel::never_hidden(&b.page);
         b.appear(false);
         OPEN.store(true, SeqCst);
         Ok(b)
@@ -184,8 +197,11 @@ impl Browser {
             }
             Do::Js(js, to) => {
                 // Unlike the events of a page, this also ends when a page does not come at all.
-                let page: &AnyObject = &self.page.webview();
-                LOADING.store(unsafe { msg_send![page, isLoading] }, SeqCst);
+                #[cfg(target_os = "macos")]
+                {
+                    let page: &AnyObject = &self.page.webview();
+                    LOADING.store(unsafe { msg_send![page, isLoading] }, SeqCst);
+                }
                 drop(self.page.evaluate_script_with_callback(&js, move |r| drop(to.send(r))));
             }
             Do::Close => {}
@@ -193,6 +209,7 @@ impl Browser {
     }
 
     // In a window that is not open at all, pages stop drawing and much on them never comes. So out of sight it is open too, only see-through and behind everything.
+    #[cfg(target_os = "macos")]
     fn appear(&self, seen: bool) {
         SEEN.store(seen, SeqCst);
         let _ = self.window.set_ignore_cursor_events(!seen);
@@ -205,6 +222,12 @@ impl Browser {
                 let _: () = msg_send![w, orderBack: std::ptr::null::<AnyObject>()];
             }
         }
+    }
+
+    #[cfg(windows)]
+    fn appear(&self, seen: bool) {
+        SEEN.store(seen, SeqCst);
+        crate::panel::aside(&self.window, !seen);
     }
 
     fn show(&self) {
@@ -395,13 +418,17 @@ pub fn look(url: &str) {
         Check,
         Text(String),
     }
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut event_loop = EventLoopBuilder::<Tick>::with_user_event().build();
+    #[cfg(target_os = "macos")]
     event_loop.set_activation_policy(ActivationPolicy::Prohibited);
     let window = WindowBuilder::new().with_visible(false).with_inner_size(LogicalSize::new(1100.0, 1400.0)).build(&event_loop).expect("window");
-    let page = WebViewBuilder::new()
+    let page = crate::panel::view();
+    #[cfg(target_os = "macos")]
+    let page = page.with_user_agent(AGENT);
+    let page = page
         .with_url(url)
         .with_incognito(true)
-        .with_user_agent(AGENT)
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_navigation_handler(|url| web(&url))
         .with_permission_handler(|_| PermissionResponse::Deny)

@@ -3,11 +3,28 @@ use crate::engine::{lock, own_dir};
 use crate::face::Rect;
 use crate::ink::Picture;
 use crate::{game, mac};
+#[cfg(target_os = "macos")]
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
 pub const USUAL: &str = "1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Passwords, Proton Pass, NordPass, Enpass";
+#[cfg(windows)]
+pub const USUAL: &str = "1Password, Bitwarden, LastPass, Dashlane, KeePass, KeePassXC, Proton Pass, NordPass, Enpass, RoboForm";
+// What reads passwords, takes a picture and looks into other apps, in PowerShell.
+#[cfg(windows)]
+const READS: [&str; 14] = ["cmdkey", "vaultcmd", "get-storedcredential", "get-secret", "passwordvault", "credenumerate", "credread", "key4.db", "logins.json", "protecteddata", "cryptunprotect", "unprotect-", "mimikatz", "lsass"];
+#[cfg(windows)]
+const SHOOTS: [&str; 6] = ["copyfromscreen", "graphicscapture", "snippingtool", "screenclip", "bitblt", "printwindow"];
+#[cfg(windows)]
+const LOOKS: [&str; 5] = ["uiautomation", "automationelement", "getwindowtext", "mainwindowtitle", "invokepattern"];
+#[cfg(target_os = "macos")]
+const READS: [&str; 0] = [];
+#[cfg(target_os = "macos")]
+const SHOOTS: [&str; 1] = ["screencapture"];
+#[cfg(target_os = "macos")]
+const LOOKS: [&str; 4] = ["system events", "ui element", "entire contents", "static text"];
 // A picture can be a little older than the list of windows.
 const LINGERS: Duration = Duration::from_secs(3);
 
@@ -71,6 +88,7 @@ pub fn cover(p: Picture) -> Option<Picture> {
 }
 
 // The same for a picture in a file, of which the top left is at a point of the screen.
+#[cfg(target_os = "macos")]
 pub fn cover_file(file: &Path) -> Result<(), String> {
     if areas().is_empty() {
         return Ok(());
@@ -106,14 +124,14 @@ fn guarded(all: &[String], showing: bool, tool: &str, script: &str) -> Result<()
     }
     let t = script.to_lowercase();
     let runs = |c: &str| t.split(['\n', ';', '|', '&', '(', '`', '"', '\'']).any(|p| p.trim().strip_prefix(c).is_some_and(|r| r.is_empty() || r.starts_with(' ')));
-    if tool == "shell" && (["security find-generic-password", "security find-internet-password", "security dump-keychain", "security export", "op read", "op item", "bw get", "bw list"].iter().any(|c| runs(c)) || t.contains("login data") || t.contains("login.keychain")) {
+    if tool == "shell" && (["security find-generic-password", "security find-internet-password", "security dump-keychain", "security export", "op read", "op item", "bw get", "bw list"].iter().any(|c| runs(c)) || t.contains("login data") || t.contains("login.keychain") || READS.iter().any(|w| t.contains(w))) {
         return Err("Not done: that reads passwords, which stay with the user. Tell them".into());
     }
-    if t.contains("screencapture") && showing {
+    if SHOOTS.iter().any(|w| t.contains(w)) && showing {
         return Err("Not done: something the user keeps private is on the screen. Use the screenshot tool, which leaves it out".into());
     }
-    let reads = ["system events", "ui element", "entire contents", "static text"].iter().any(|w| t.contains(w));
-    match all.iter().find(|e| reads && t.contains(&format!("\"{e}\""))) {
+    let reads = LOOKS.iter().any(|w| t.contains(w));
+    match all.iter().find(|e| reads && (t.contains(&format!("\"{e}\"")) || cfg!(windows) && t.contains(e.as_str()))) {
         Some(e) => Err(format!("Not done: the user keeps {e} private. Tell them they can change that in Dive's Details")),
         None => Ok(()),
     }
@@ -132,6 +150,17 @@ mod tests {
         assert_eq!(split(USUAL).len(), 10);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn no_other_way_around() {
+        let all = split(USUAL);
+        let no = |showing: bool, tool: &str, t: &str| guarded(&all, showing, tool, t).is_err();
+        assert!(no(false, "shell", "cmdkey /list") && no(false, "shell", "cd x; op item get y") && no(false, "shell", "gc \"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\Default\\Login Data\""));
+        assert!(no(true, "shell", "$g.CopyFromScreen(0,0,0,0,$s)") && !no(false, "shell", "$g.CopyFromScreen(0,0,0,0,$s)") && no(false, "shell", "Get-Process 1Password | select MainWindowTitle"));
+        assert!(!no(true, "shell", "ls ~\\Desktop") && !no(true, "shell", "Start-Process notepad") && !no(true, "type_text", "op read"));
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn no_other_way_around() {
         let all = split(USUAL);

@@ -1,9 +1,8 @@
 // A report of something that went wrong: what the user writes and what Dive did, as a file on this Mac. Nothing is sent.
-use crate::engine::{Shared, cmd, lock, now, run};
+use crate::engine::{Shared, lock, now};
 use crate::later;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::time::Duration;
 
 // So long after an order, what happened is hardly about it any more.
 const AFTER: u64 = 10 * 60_000;
@@ -22,14 +21,11 @@ fn around(sh: &Shared, at: u64) -> String {
 }
 
 fn text(sh: &Shared, note: &str, at: u64) -> String {
-    let mut c = cmd("sw_vers");
-    c.arg("-productVersion");
-    let mac = run(c, None, Duration::from_secs(3)).unwrap_or_default();
     let mut set = lock(&sh.cfg).json();
     // Their own words and places are nobody else's business.
     ["instructions", "private_apps", "folder"].iter().for_each(|k| drop(set.as_object_mut().map(|s| s.remove(*k))));
     let part = if at > 0 { around(sh, at) } else { String::new() };
-    format!("# Problem with Dive\n\n{note}\n\nDive {} on macOS {}, {}\n\nSettings: {set}\n\n{part}\nNo sound or pictures are in this report. Read it before you give it to anybody: it holds what was said.\n", env!("CARGO_PKG_VERSION"), mac.trim(), lock(&sh.provider))
+    format!("# Problem with Dive\n\n{note}\n\nDive {} on {}, {}\n\nSettings: {set}\n\n{part}\nNo sound or pictures are in this report. Read it before you give it to anybody: it holds what was said.\n", env!("CARGO_PKG_VERSION"), crate::engine::runs_on(), lock(&sh.provider))
 }
 
 pub fn write(sh: &Shared, note: &str, at: u64) -> Result<PathBuf, String> {
