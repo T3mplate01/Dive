@@ -1,0 +1,6 @@
+[
+{"name":"Outlook","kind":"menu","at":[14,6,60,18]},{"name":"File","kind":"menu","at":[83,6,26,18]},{"name":"Edit","kind":"menu","at":[120,6,28,18]},{"name":"View","kind":"menu","at":[161,6,35,18]},{"name":"Message","kind":"menu","at":[208,6,64,18]},
+{"name":"New message","kind":"text","at":[93,86,118,20]},
+{"name":"Send","kind":"button","at":[92,135,95,40]},{"name":"Discard","kind":"button","at":[206,145,62,20]},{"name":"Attach file","kind":"button","at":[287,145,82,20]},{"name":"Signature","kind":"button","at":[388,145,77,20]},
+{"name":"To","kind":"field","at":[93,205,1330,28]},{"name":"Add a subject","kind":"field","at":[163,260,1260,28]},{"name":"Type your message here","kind":"field","at":[93,322,1330,560]}
+]
