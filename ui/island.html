@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dive</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{background:transparent;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+body{--mid:50%;--x:50%;--r:auto;--tx:-50%}
+body.left{--mid:38px;--x:8px;--tx:0px}
+body.right{--mid:calc(100% - 38px);--x:auto;--r:8px;--tx:0px}
+body.hid .mark,body.hid .bar{display:none}
+.mark{position:absolute;top:4px;left:var(--mid);width:40px;height:40px;margin-left:-20px;padding:0;border:0;background:none;border-radius:50%;filter:drop-shadow(0 1px 3px rgba(0,0,0,.4))}
+.mark svg{width:100%;height:100%;display:block}
+.mark.did{animation:did .6s cubic-bezier(.2,1.4,.4,1)}
+@keyframes did{40%{transform:scale(1.16)}100%{transform:none}}
+.bar{position:absolute;top:48px;left:var(--mid);width:46px;height:5px;margin-left:-23px;border-radius:3px;overflow:hidden;background:rgba(20,20,24,.45);box-shadow:0 0 0 .5px rgba(255,255,255,.6),0 1px 4px rgba(0,0,0,.28);opacity:0;transform:scaleX(.5);transition:opacity .25s ease,transform .3s cubic-bezier(.2,1.2,.4,1)}
+body.working .bar{opacity:1;transform:none}
+.bar i{position:absolute;inset:0;border-radius:3px;background:linear-gradient(90deg,#a78bfa,#22d3ee);transform:translateX(-100%)}
+.bar.waits i{background:#cbd5e1}
+.bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.75),transparent);animation:sweep 1.7s linear infinite}
+.bar.waits i::after{animation:none;opacity:0}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.talk,.note{position:absolute;top:58px;left:var(--x);right:var(--r);display:flex;align-items:center;gap:7px;height:26px;padding:0 4px 0 11px;transform:translate(var(--tx),-4px) scale(.9);opacity:0;pointer-events:none;
+  background:rgba(250,250,252,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#1d1d1f;border-radius:13px;box-shadow:0 4px 16px rgba(0,0,0,.22),0 0 0 .5px rgba(0,0,0,.12);
+  font:500 12.5px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;letter-spacing:-.005em;white-space:nowrap;transition:opacity .2s ease,transform .3s cubic-bezier(.2,1.3,.4,1)}
+body.talking .talk,.note.on{opacity:1;transform:translate(var(--tx),0);pointer-events:auto}
+.talk span,.note span{line-height:16px;max-width:300px;overflow:hidden;text-overflow:ellipsis}
+.talk.live span::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#ff3b30}
+.talk button{width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#1d1d1f;display:grid;place-items:center;cursor:pointer}
+.talk button::after{content:"";width:6px;height:6px;border-radius:1.5px;background:#fff}
+.talk button:hover{background:#000;transform:scale(1.08)}
+.talk button:focus-visible{outline:2px solid #0a84ff;outline-offset:2px}
+.note button{height:18px;padding:0 9px;border:0;border-radius:9px;background:rgba(0,0,0,.08);color:inherit;font:inherit;font-size:11.5px;cursor:pointer}
+.note #more{background:#1d1d1f;color:#fff}
+.note:not(.ask) #more{display:none}
+.note button:hover{filter:brightness(.9)}
+.note button:focus-visible,.write button:focus-visible{outline:2px solid #0a84ff;outline-offset:2px}
+.write{position:absolute;top:58px;left:var(--x);right:var(--r);display:flex;align-items:center;gap:6px;width:380px;height:36px;padding:0 6px 0 16px;transform:translate(var(--tx),-4px) scale(.96);opacity:0;pointer-events:none;border-radius:18px;
+  background:rgba(250,250,252,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#1d1d1f;box-shadow:0 6px 22px rgba(0,0,0,.24),0 0 0 .5px rgba(0,0,0,.14);
+  transition:opacity .16s ease,transform .24s cubic-bezier(.2,1.2,.4,1)}
+.write input{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:inherit;font:400 14.5px/1.2 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;user-select:text;-webkit-user-select:text}
+.write button{flex:none;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:none;color:#3a3a3c;display:grid;place-items:center;cursor:pointer}
+.write button:hover{background:rgba(0,0,0,.08)}
+.write svg{width:16px;height:16px}
+.write .off{display:none}
+.write.mute #mic{color:#d70015}
+.write.mute .off{display:inline}
+#halt{background:#1d1d1f}
+#halt::after{content:"";width:9px;height:9px;border-radius:2px;background:#fff}
+#halt:hover{background:#000}
+.write:not(.busy) #halt{display:none}
+body.writing .write{opacity:1;transform:translate(var(--tx),0);pointer-events:auto}
+body.writing .talk{opacity:0;pointer-events:none}
+.write input::placeholder{color:#6e6e73}
+@media (prefers-reduced-motion:reduce){.write,.talk,.note,.bar{transition:opacity .15s}.bar i::after{animation:none;opacity:0}.mark,.mark.did{transition:none;animation:none}}
+</style>
+</head>
+<body>
+<div class="mark" id="mark" role="img" aria-label="Dive">
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <defs>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop class="s1" offset="0" stop-color="#a78bfa"/><stop class="s2" offset="1" stop-color="#22d3ee"/></linearGradient>
+      <clipPath id="c"><circle cx="50" cy="50" r="46"/></clipPath>
+    </defs>
+    <circle cx="50" cy="50" r="46" fill="url(#g)"/>
+    <path class="wave" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" clip-path="url(#c)"/>
+  </svg>
+</div>
+<div class="bar" id="bar" role="progressbar" aria-label="Dive is working"><i></i></div>
+<div class="talk" id="talk" role="status"><span></span><button id="end" aria-label="Stop looking" title="Stop looking"></button></div>
+<div class="write" id="write"><input id="text" type="text" aria-label="Type to Dive" placeholder="Tell Dive what to do" autocomplete="off" spellcheck="false" disabled><button id="mic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="off" d="M4 4l16 16"/></svg></button><button id="halt" aria-label="Stop (Command Shift Period)" title="Stop (⌘⇧.)"></button></div>
+<div class="note" id="note" role="status"><span></span><button id="more">Go on</button><button id="gone">OK</button></div>
+<div id="cards" aria-live="polite"></div>
+<!--CARD-->
+<script>
+// From card.js, which the app puts in at the placeholder above.
+const makeCard=window.makeCard;
+const $=s=>document.querySelector(s),send=o=>window.ipc.postMessage(JSON.stringify(o));
+const NAMES={listening:"Ready",asleep:"Asleep, say Hey Dive",hearing:"Hearing you",thinking:"Thinking",looking:"Looking",muted:"Muted",waiting:"Waiting for you"};
+const COLORS={looking:["#fcd34d","#f97316"],muted:["#6b7280","#374151"],asleep:["#6b7280","#374151"],waiting:["#94a3b8","#64748b"]};
+const MARK=52,BARRED=[62,60],MAX=520,GAP=62,TALKED=95,PILL=93,WRITE=112,WROTE=104,NOTED=37,EDGE=16,TAIL=27,USUAL=300,STAY=30000,LONG=60000,TOLD=20000,CALM=matchMedia("(prefers-reduced-motion: reduce)").matches;
+let state="listening",level=0,amp=0,phase=0,muted=false,lastProblem="",problemAt=0,style={bg:"",fg:"",size:16},at="middle",center=false,hidden=false,stays="off",lent=false,went=false,noted=0;
+let card=null,leaving=[],fixed=false,timer=0,hover=false,last="",watching={screen:"",camera:""},talk=false,until=0,work=null,barred=false,writing=false,soon=0,first="",passing=false;
+function wave(a,ph){let d="";for(let i=0;i<=24;i++){const t=i/24,x=14+t*72,y=55+a*Math.sin(ph+t*7)*Math.sin(Math.PI*t);d+=(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}return d}
+function tick(){
+  const goal={listening:4+level*30,hearing:6+level*34,thinking:8,looking:9,muted:0,asleep:0,waiting:2}[state]??4;
+  const speed={thinking:.22,looking:.12}[state]??.07;
+  amp+=(goal-amp)*.18;phase+=speed;
+  $(".wave").setAttribute("d",wave(amp,phase));
+}
+function paint(){
+  const s=muted?"muted":watching.camera?"looking":state,[a,b]=COLORS[s]||["#a78bfa","#22d3ee"];
+  $(".s1").setAttribute("stop-color",a);$(".s2").setAttribute("stop-color",b);
+  $("#mark").setAttribute("aria-label",`Dive: ${NAMES[s]||s}`);
+}
+const live=()=>!!card;
+const rowsEnd=()=>writing?WROTE:talk?TALKED:GAP,cardTop=()=>rowsEnd()+(noted?NOTED:0);
+// The logo's middle, 12 px from the edge in a corner, and where something of this width begins under it.
+const mid=()=>at==="left"?38:at==="right"?innerWidth-38:innerWidth/2,under=w=>at==="left"?8:at==="right"?innerWidth-8-w:(innerWidth-w)/2;
+const shown=()=>[writing&&$("#write"),!writing&&talk&&$("#talk"),noted&&$("#note")].filter(Boolean);
+// The page is as big as the screen and the window only uncovers part of it, so nothing here moves when the window changes.
+// It uncovers just what shows (the logo, the progress bar, the pill while it looks, a reply card), because it takes the clicks there.
+function fit(){
+  let x=mid()-MARK/2,to=mid()+MARK/2,h=MARK;
+  const take=(l,w,b)=>{x=Math.min(x,l);to=Math.max(to,l+w);h=Math.max(h,b)};
+  if(barred)take(mid()-BARRED[0]/2,...BARRED);
+  if(writing)h=WRITE;else if(talk)h=PILL;
+  if(noted)h=Math.max(h,rowsEnd()+NOTED+EDGE);
+  for(const t of shown())take(under(t.offsetWidth)-18,t.offsetWidth+36,0);
+  for(const c of[card,...leaving])if(c)take(c.left-EDGE,c.wide+TAIL+2*EDGE,Math.max(c.top,c.el.getBoundingClientRect().top)+Math.max(c.size().h,c.tall)+EDGE);
+  x=Math.max(0,Math.floor(x));to=Math.min(innerWidth,Math.ceil(to));h=Math.ceil(h);
+  const now=x+" "+to+" "+h;
+  if(now!==last){last=now;send({a:"fit",x,w:to-x,h})}
+  reach();
+}
+// Only a card and the pill can be clicked. Everything else, the logo too, lets clicks through to what is under it.
+let reached="[]";
+function reach(){
+  const z=[];
+  for(const t of shown())z.push([under(t.offsetWidth),t.offsetTop,t.offsetWidth,t.offsetHeight]);
+  if(card){const r=card.el.getBoundingClientRect();z.push([r.x-8,r.y-8,r.width+16,r.height+16])}
+  const now=JSON.stringify(z.map(r=>r.map(Math.round)));
+  if(now!==reached){reached=now;send({a:"reach",z:JSON.parse(now)})}
+}
+// The card writes to the right from where its finished self will be centered under the logo. While the answer is still coming that is a guess, and it slides over if there is more, or once it turns out shorter.
+function place(){
+  if(!live())return;
+  const b=card.box(card.text),w=Math.max(b.w,card.full?0:USUAL),left=Math.max(EDGE,Math.min((center?innerWidth/2:mid())-w/2,innerWidth-w-TAIL-EDGE));
+  if(!fixed)card.left=left;
+  else if(left<card.left-1||card.full&&left>card.left+1){card.left=left;if(!CALM)card.el.style.transition="left .25s ease,top .3s ease"}
+  card.wide=b.w;
+  card.tall=b.h;
+  // The middle of the screen, which begins 38 px above this page.
+  card.top=center?Math.max(cardTop(),(innerHeight-38-b.h)/2):cardTop();
+  card.el.style.left=card.left+"px";
+  card.el.style.top=card.top+"px";
+}
+// Nobody can know how much is left, so the bar goes on with every step and ever slower in between, and fills up when it is done.
+function working(on){
+  if(on){if(!work||work.end)work={at:performance.now(),steps:0,p:0};document.body.classList.add("working");barred=true;fit()}
+  else if(work&&!work.end)work.end=performance.now();
+}
+function drawBar(now){
+  if(!work)return;
+  const goal=work.end?1:Math.min(.93,1-.92*Math.exp((work.at-now)/20000)*Math.pow(.84,work.steps));
+  work.p+=(goal-work.p)*(work.end?.3:.06);
+  $(".bar i").style.transform=`translateX(${(work.p*100-100).toFixed(2)}%)`;
+  $("#bar").classList.toggle("waits",state==="waiting"&&!work.end);
+  if(work.end&&now-work.end>380){
+    work=null;document.body.classList.remove("working");
+    setTimeout(()=>{if(!work){barred=false;fit()}},280);
+  }
+}
+const looks=()=>!!(watching.screen||watching.camera),isLive=()=>[watching.screen,watching.camera].includes("live");
+function lookText(){
+  const s=watching.screen,c=watching.camera;
+  if(isLive())return s&&c?"Live · screen and camera":c?"Live · camera":"Live · screen";
+  return s&&c?"Looking at you and your screen":c?"Looking at you":"Looking at your screen";
+}
+// The pill is there only while Dive looks at the screen or at the user.
+function pill(){
+  if(looks()){$("#talk span").textContent=lookText();$("#talk").classList.toggle("live",isLive())}
+  if(looks()===talk){if(talk)fit();return}
+  talk=looks();
+  if(talk){fit();void $("#talk").offsetWidth;document.body.classList.add("talking")}
+  else{document.body.classList.remove("talking");setTimeout(()=>{if(!talk)fit()},260)}
+  if(live())card.el.style.transition="top .3s ease";place();
+}
+// The keyboard goes back to the user's app the moment the field closes, so what Dive types ends up there.
+function write(on){
+  if(on===writing)return;
+  const f=$("#text");writing=on;went=lent=false;f.disabled=!on;document.body.classList.toggle("writing",on);
+  if(on)f.focus();else f.blur();
+  below();
+}
+function below(){$("#note").style.top=rowsEnd()-4+"px";if(live())card.el.style.transition="top .2s ease";place();fit()}
+// What was not sent yet is still there the next time.
+function wrote(){if(!writing)return;write(false);send({a:"wrote"})}
+function sendIt(){
+  const f=$("#text"),v=f.value.trim();
+  if(!v)return wrote();
+  f.value="";
+  if(stays==="off")wrote();else went=true;
+  send({a:"send",v});
+}
+const idle=()=>["listening","asleep","muted"].includes(state);
+function drawField(){
+  const w=$("#write"),m=$("#mic"),name=muted?"Turn the microphone on (⌘D)":"Turn the microphone off (⌘D)";
+  w.classList.toggle("mute",muted);w.classList.toggle("busy",!!work||!["listening","hearing","asleep","muted"].includes(state));
+  m.setAttribute("aria-label",name);m.title=name;
+}
+// How much of the plan is used, or whether to go on past half of it.
+function note(text,ask){
+  clearTimeout(noted);const n=$("#note");
+  noted=text?setTimeout(()=>{if(!ask)note("")},TOLD):0;
+  n.classList.toggle("on",!!text);n.classList.toggle("ask",!!ask);
+  if(text){n.querySelector("span").textContent=text;$("#gone").textContent=ask?"Stop":"OK"}
+  below();
+}
+// The first words wait a moment: most answers are whole by then, and stand in the middle from the start.
+function show(text,final){
+  text=text.trim();
+  if(!text)return;
+  if(!final&&(!live()||card.full)&&text.split(" ").length<6){
+    first=text;
+    if(!soon)soon=setTimeout(()=>{soon=0;open(first,false)},90);
+    return;
+  }
+  open(text,final);
+}
+function open(text,final){
+  clearTimeout(soon);soon=0;passing=false;
+  if(live()&&card.full&&text!==card.text)hide();
+  if(!live()){
+    card=makeCard($("#cards"),{max:MAX,calm:CALM,close:true,onClose:()=>{clearTimeout(timer);if(card){leaving.push(card);card=null}}});
+    card.style(style.bg,style.fg,style.size);fixed=false;hover=false;
+    card.el.title="Click to close";
+    card.el.onmouseenter=()=>{hover=true;clearTimeout(timer)};
+    card.el.onmouseleave=()=>{hover=false;if(live()&&card.done)later(Math.max(2500,until-performance.now()))};
+    card.el.onclick=()=>{if(!getSelection().toString())hide()};
+  }
+  clearTimeout(timer);
+  card.write(text,final);
+  place();fit();
+}
+// A reply stays this long once it is written, unless the next one comes or the user sends it away.
+function later(ms=passing?2500:isLive()?LONG:STAY){clearTimeout(timer);if(!live())return;until=performance.now()+ms;if(!hover)timer=setTimeout(hide,ms)}
+// Only a sign that an order was done, so it never takes the place of an answer that is still being read.
+function word(text){if(live()&&!passing)return;const same=live()&&card.done&&card.text===text;open(text,true);passing=true;if(same)later()}
+function hide(){clearTimeout(timer);clearTimeout(soon);soon=0;if(card){card.wipe();leaving.push(card);card=null}}
+function pulse(){const k=$("#mark");k.classList.remove("did");void k.offsetWidth;k.classList.add("did")}
+function restyle(v){
+  style={bg:v.card_bg||"",fg:v.card_fg||"",size:+v.size||16};at=v.place||"middle";center=v.replies==="center";hidden=v.logo==="hidden";stays=v.focus||"off";
+  for(const[c,on]of[["left",at==="left"],["right",at==="right"],["hid",hidden]])document.body.classList.toggle(c,on);
+  if(live()){card.style(style.bg,style.fg,style.size);card.full&&later()}
+  fixed=false;below();
+}
+addEventListener("resize",()=>{fixed=false;last="";below()});
+$("#end").onclick=()=>{send({a:"end"});hide()};
+function voice(){const on=muted;send({a:"mute",on:!on});if(on)wrote()}
+$("#text").onkeydown=e=>{
+  if(e.isComposing)return;
+  const stop=e.metaKey&&e.shiftKey&&e.code==="Period",talk=e.metaKey&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&e.code==="KeyD";
+  if(e.key==="Enter")sendIt();
+  else if(e.key==="Escape"){if(e.target.value)e.target.value="";else wrote()}
+  else if(stop)send({a:"stop"});
+  else if(talk)voice();
+  else return;
+  e.preventDefault();
+};
+// Dive's hands need the keyboard for a moment; the field keeps its place meanwhile.
+$("#text").onblur=()=>{if(!lent)wrote()};
+document.querySelectorAll(".write button,.note button").forEach(b=>b.onmousedown=e=>e.preventDefault());
+$("#mic").onclick=voice;
+$("#halt").onclick=()=>send({a:"stop"});
+$("#more").onclick=()=>send({a:"go_on"});
+$("#gone").onclick=()=>{if($("#note").classList.contains("ask"))send({a:"stop"});note("")};
+window.dive=m=>{
+  switch(m.t){
+    case"init":muted=m.muted;paint();drawField();break;
+    case"config":if(m.v)restyle(m.v);break;
+    case"muted":muted=m.v;paint();drawField();break;
+    case"work":working(!!m.on);drawField();break;
+    case"step":if(work)work.steps++;break;
+    case"state":state=m.v;paint();drawField();
+      if(went&&stays==="auto"&&idle())setTimeout(()=>{if(went&&idle()&&!$("#text").value)wrote()},1200);break;
+    case"watch":watching=m;pill();paint();break;
+    case"level":level=m.v;break;
+    case"away":hide();break;
+    case"did":pulse();break;
+    case"ack":pulse();if(m.word)word(m.word);break;
+    case"called":pulse();break;
+    case"write":write(m.on);break;
+    case"lent":lent=m.on;if(!m.on&&writing)$("#text").focus();break;
+    case"usage":note(m.text,m.ask);break;
+    case"left":if(hover&&card)card.el.onmouseleave();break;
+    case"partial":if(m.text)show(m.text,false);else{clearTimeout(soon);soon=0;if(live()&&!card.full)hide()}break;
+    case"said":if(m.cut){if(live())later(1500)}else show(m.text,true);break;
+    case"problem":if(m.text!==lastProblem||Date.now()-problemAt>60000){lastProblem=m.text;problemAt=Date.now();show(m.text,true)}break;
+  }
+};
+paint();drawField();
+let lastStep=0,wasDone=false,wasLive=false;
+function step(now){
+  lastStep=now;tick();drawBar(now);
+  if(card){
+    card.step(now);
+    if(!fixed&&card.el.style.opacity>0)fixed=true;
+    if(card.done&&!wasDone)later();
+  }
+  wasDone=live()&&card.done;
+  leaving.forEach(c=>c.step(now));leaving=leaving.filter(c=>!c.gone);
+  const any=live()||leaving.length>0;
+  if(any||wasLive)fit();
+  wasLive=any;
+}
+function frame(now){step(now);requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+// WebKit can report this always-on-top window as hidden and stop animation frames; a timer takes over until it notices again.
+setInterval(()=>{const n=performance.now();if(n-lastStep>50)step(n)},16);
+send({a:"ready"});
+</script>
+</body>
+</html>

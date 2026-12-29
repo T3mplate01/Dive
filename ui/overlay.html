@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Live things the AI draws inherit this: no internet for them. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-src 'none'">
+<title>Dive screen layer</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{background:transparent;width:100%;height:100%;overflow:hidden;pointer-events:none;user-select:none;-webkit-user-select:none}
+#focus{position:absolute;border-radius:12px;opacity:0;transition:opacity .25s}
+#captions{position:absolute;left:50%;bottom:9%;max-width:min(900px,76%);transform:translateX(-50%);display:none;padding:8px 16px;border-radius:12px;background:rgba(0,0,0,.78);color:#fff;font:600 22px/30px -apple-system,system-ui,sans-serif;text-align:center}
+#captions .old{opacity:.62}
+#captions div{max-height:90px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+#follow{position:absolute;border-radius:7px;background:rgba(255,214,10,.3);box-shadow:0 0 0 3px rgba(255,214,10,.75);opacity:0;transition:all .22s ease}
+#paint{position:absolute;inset:0;opacity:0;transition:opacity .16s}
+#paint.on{opacity:1}
+#paint.off{opacity:0;transition:none}
+#paint img{position:absolute;display:block}
+#paint span{position:absolute;white-space:pre;line-height:1;font-family:-apple-system,system-ui,sans-serif}
+#paint .rainbow{background:linear-gradient(90deg,#e5202b,#f57c00,#d9b100,#16a34a,#1d5fe0,#8e35d6);-webkit-background-clip:text;color:transparent}
+iframe.pin{border:0;width:auto;height:auto;transform-origin:0 0;background:transparent;color-scheme:normal}
+#paint .cycle{animation:turn 6s linear infinite}
+@keyframes turn{to{filter:hue-rotate(360deg)}}
+.pin{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity .22s}
+.pin.on{opacity:1}
+#marks{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ink{fill:none;stroke:var(--bg,#fff);stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 1px rgba(0,0,0,.55)) drop-shadow(0 1px 3px rgba(0,0,0,.35));transition:stroke .3s}
+.zone{position:absolute}
+.zone .x{position:absolute;left:-9px;top:-9px;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#e8e8ed;color:#3a3a3c;box-shadow:0 1px 4px rgba(0,0,0,.25);font:600 10px/18px -apple-system,sans-serif;text-align:center;cursor:pointer;pointer-events:auto;opacity:0;transition:opacity .15s}
+.zone.on .x{opacity:1}
+#me{position:absolute;left:0;top:0;width:26px;height:26px;opacity:0;transform:translate(-100px,-100px);filter:drop-shadow(0 2px 4px rgba(0,0,0,.35));will-change:transform,opacity}
+#me svg{width:100%;height:100%;display:block;transition:transform .09s ease}
+#me.press svg{transform:scale(.84)}
+#me.wait{opacity:.45!important}
+.ring{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2.5px solid #a78bfa;box-shadow:0 0 0 1px rgba(255,255,255,.7);animation:ring .42s ease-out forwards}
+@keyframes ring{from{transform:scale(.3);opacity:.9}to{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.ring{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<div id="focus" aria-hidden="true"></div>
+<div id="follow" aria-hidden="true"></div>
+<div id="captions" role="log"></div>
+<div id="paint" aria-hidden="true"></div>
+<div id="pins"></div>
+<svg id="marks" aria-hidden="true"></svg>
+<div id="notes"></div>
+<div id="me" aria-hidden="true">
+  <svg viewBox="0 0 24 24">
+    <defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+    <path d="M3.6 2.7 20.4 9.3Q22.2 10 20.5 10.9L13.6 13.6 10.9 20.5Q10 22.2 9.3 20.4Z" fill="url(#mg)" stroke="#fff" stroke-width="1.7" stroke-linejoin="round" paint-order="stroke"/>
+  </svg>
+</div>
+<!--CARD-->
+<script>
+// From card.js, which the app puts in at the placeholder above.
+const makeCard=window.makeCard;
+const $=s=>document.querySelector(s),send=o=>window.ipc&&window.ipc.postMessage(JSON.stringify(o));
+const NS="http://www.w3.org/2000/svg",CALM=matchMedia("(prefers-reduced-motion: reduce)").matches;
+// The cursor's tip sits this far into its picture.
+const TIP=[4,3];
+let at="middle";
+const home=()=>({x:at==="left"?38:at==="right"?innerWidth-38:innerWidth/2,y:64});
+let pos=home(),shown=false,anim=null,restTimer=0,style={bg:"",fg:""},marks=[],nextId=1,lastStep=0;
+// Cards of removed marks still need frames to finish their wipe.
+const leaving=new Set();
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function place(p,op){const me=$("#me");me.style.transform=`translate(${p.x-TIP[0]}px,${p.y-TIP[1]}px)`;if(op!==undefined)me.style.opacity=op}
+// Dive's own cursor glides along a slight curve, the way a hand moves a mouse.
+function glide(to,ms,then){
+  clearTimeout(restTimer);
+  if(!shown){shown=true;pos=home();place(pos,1)}
+  const from={...pos},d=Math.hypot(to.x-from.x,to.y-from.y),bend=Math.min(60,d*.08);
+  const nx=d?-(to.y-from.y)/d:0,ny=d?(to.x-from.x)/d:0;
+  anim={from,to,ms:CALM?1:Math.max(1,ms),t0:performance.now(),nx,ny,bend,then};
+  kick();
+}
+function stepCursor(now){
+  if(!anim)return;
+  const a=anim,t=Math.min(1,(now-a.t0)/a.ms),e=ease(t),arc=Math.sin(Math.PI*e)*a.bend;
+  pos={x:a.from.x+(a.to.x-a.from.x)*e+a.nx*arc,y:a.from.y+(a.to.y-a.from.y)*e+a.ny*arc};
+  place(pos);
+  if(t>=1){anim=null;pos={...a.to};a.then&&a.then()}
+}
+function ripple(p){
+  const me=$("#me");me.classList.add("press");setTimeout(()=>me.classList.remove("press"),110);
+  const r=document.createElement("div");r.className="ring";r.style.left=p.x+"px";r.style.top=p.y+"px";
+  document.body.append(r);setTimeout(()=>r.remove(),500);
+}
+// When a task ends, the cursor goes back under the logo and fades, like Skydive's returning to its bar.
+// While it points at something it stays: the pointing is the answer.
+function rest(){
+  clearTimeout(restTimer);
+  if(marks.some(m=>m.point))return;
+  restTimer=setTimeout(()=>{if(!shown)return;glide(home(),CALM?1:450,()=>{$("#me").style.transition="opacity .25s";place(pos,0);shown=false;setTimeout(()=>$("#me").style.transition="",300)})},1500);
+}
+function el(tag,attrs){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e}
+// A stroke that draws itself from start to end.
+function ink(d,ms,delay){
+  const p=el("path",{d,class:"ink"});$("#marks").append(p);
+  const len=p.getTotalLength();p.style.strokeDasharray=len;p.style.strokeDashoffset=len;
+  p.getBoundingClientRect();
+  p.style.transition=`stroke-dashoffset ${CALM?1:ms}ms cubic-bezier(.3,.6,.35,1) ${delay||0}ms,stroke .3s`;
+  p.style.strokeDashoffset=0;
+  return p;
+}
+// Strokes stay on the screen, so something in the menu bar or at an edge still gets a whole outline.
+const onX=v=>Math.min(Math.max(3,v),innerWidth-3),onY=v=>Math.min(Math.max(3,v),innerHeight-3);
+function circlePath(x,y,w,h){
+  const cx=x+w/2,cy=y+h/2,rx=Math.max(18,w/2+12),ry=Math.max(14,h/2+10);
+  let d="";const turns=1.1,n=60,a0=-2.1;
+  for(let i=0;i<=n;i++){
+    const a=a0+i/n*Math.PI*2*turns,wob=1+.035*Math.sin(a*3+.7)+(i/n)*.05;
+    d+=(i?"L":"M")+onX(cx+Math.cos(a)*rx*wob).toFixed(1)+" "+onY(cy+Math.sin(a)*ry*wob).toFixed(1);
+  }
+  return d;
+}
+function boxPath(x,y,w,h){
+  const p=7,r=9,l=onX(x-p),t=onY(y-p),R=onX(x+w+p),B=onY(y+h+p);
+  return `M${l+r} ${t}H${R-r}Q${R} ${t} ${R} ${t+r}V${B-r}Q${R} ${B} ${R-r} ${B}H${l+r}Q${l} ${B} ${l} ${B-r}V${t+r}Q${l} ${t} ${l+r} ${t}`;
+}
+function arrowPaths(from,to){
+  const dx=to.x-from.x,dy=to.y-from.y,d=Math.hypot(dx,dy)||1,ux=dx/d,uy=dy/d;
+  const end={x:to.x-ux*6,y:to.y-uy*6},mid={x:(from.x+end.x)/2-uy*d*.12,y:(from.y+end.y)/2+ux*d*.12};
+  const line=`M${from.x.toFixed(1)} ${from.y.toFixed(1)}Q${mid.x.toFixed(1)} ${mid.y.toFixed(1)} ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+  const tx=end.x-mid.x,ty=end.y-mid.y,tl=Math.hypot(tx,ty)||1,bx=-tx/tl,by=-ty/tl,L=15,A=.5;
+  const w1={x:end.x+L*(bx*Math.cos(A)-by*Math.sin(A)),y:end.y+L*(bx*Math.sin(A)+by*Math.cos(A))};
+  const w2={x:end.x+L*(bx*Math.cos(-A)-by*Math.sin(-A)),y:end.y+L*(bx*Math.sin(-A)+by*Math.cos(-A))};
+  return [line,`M${w1.x.toFixed(1)} ${w1.y.toFixed(1)}L${end.x.toFixed(1)} ${end.y.toFixed(1)}L${w2.x.toFixed(1)} ${w2.y.toFixed(1)}`];
+}
+// A note card beside what it is about: to the right if there is room, else to the left, else below.
+function notePlace(card,text,box){
+  const w=card.measure(text)+30,h=40,W=innerWidth,Hh=innerHeight;
+  let x=box.x+box.w+22,y=box.y+box.h/2-h/2;
+  if(x+w>W-8)x=box.x-22-w;
+  if(x<8){x=Math.min(Math.max(8,box.x),W-w-8);y=box.y+box.h+16}
+  y=Math.min(Math.max(8,y),Hh-h-8);
+  return {x,y};
+}
+// A drawing's area and its close button, which stays on the screen even for things at the very edge.
+function setZone(z,l,t,w,h){
+  z.style.cssText=`left:${l}px;top:${t}px;width:${w}px;height:${h}px`;
+  const b=z.querySelector(".x");b.style.left=Math.max(-9,2-l)+"px";b.style.top=Math.max(-9,2-t)+"px";
+}
+function reach(m){
+  const r=m.zone.getBoundingClientRect(),b=m.zone.querySelector(".x").getBoundingClientRect();
+  const l=Math.min(r.left,b.left),t=Math.min(r.top,b.top);
+  return{area:[l,t,Math.max(r.right,b.right)-l,Math.max(r.bottom,b.bottom)-t].map(Math.round),close:[b.left,b.top,b.width,b.height].map(Math.round)};
+}
+function zones(){send({a:"zones",z:[...marks,...pins.values()].filter(m=>!m.off).map(m=>{const r=reach(m);return[r.area,r.close]})})}
+// The cursor points at one thing at a time; a label it leaves behind stays.
+function leavePoint(){marks.filter(m=>m.point).forEach(m=>{m.point=false;if(!m.card)unmark(m)})}
+function unmark(m,quick){
+  marks=marks.filter(k=>k!==m);
+  m.paths.forEach(p=>{p.style.transition=`stroke-dashoffset ${quick||CALM?1:200}ms ease-in,opacity .2s`;p.style.strokeDashoffset=p.style.strokeDasharray;setTimeout(()=>p.remove(),260)});
+  if(m.card){m.card.wipe();leaving.add(m.card);kick()}
+  m.zone.remove();
+  zones();
+  if(m.point)rest();
+}
+function closable(z,then){z.className="zone";z.innerHTML='<button class="x" aria-label="Remove" tabindex="-1">✕</button>';z.querySelector(".x").onclick=then}
+// What belongs to a window goes along with it, and is out of sight while that is.
+const parts=k=>[...(k.paths||[]),k.card&&k.card.el,k.img,k.zone].filter(Boolean);
+function follow(m){
+  const all=[...marks,...pins.values()].filter(k=>k.win===m.id);
+  if(m.gone){all.forEach(k=>marks.includes(k)?unmark(k):[...pins].forEach(([n,p])=>p===k&&unpin(n,true)));return}
+  all.forEach(k=>{
+    k.off=!m.on;
+    parts(k).forEach(e=>{
+      e.style.visibility=m.on?"":"hidden";
+      if(m.keep)return;
+      if(e.ownerSVGElement)e.setAttribute("transform",`translate(${m.dx} ${m.dy})`);else{e.style.marginLeft=m.dx+"px";e.style.marginTop=m.dy+"px"}
+    });
+  });
+  if(all.length)zones();
+}
+function mark(m){
+  const kind=m.kind||"point",x=+m.x,y=+m.y,w=Math.max(0,+m.w||0),h=Math.max(0,+m.h||0),text=(m.text||"").trim();
+  if(kind==="point")leavePoint();
+  const item={id:nextId++,paths:[],card:null,zone:document.createElement("div"),point:kind==="point",win:m.win||0};
+  let box={x:x-6,y:y-6,w:12,h:12};
+  if(kind==="circle"){item.paths.push(ink(circlePath(x,y,w||40,h||40),420));box={x:x-14,y:y-12,w:(w||40)+28,h:(h||40)+24}}
+  else if(kind==="box"){item.paths.push(ink(boxPath(x,y,w||40,h||30),380));box={x:x-9,y:y-9,w:(w||40)+18,h:(h||30)+18}}
+  else if(kind==="underline"){const y1=onY(y+h+3),l=onX(x-2),R=onX(x+w+2);item.paths.push(ink(`M${l} ${y1}Q${(l+R)/2} ${y1+3} ${R} ${y1-1}`,300));box={x:x-6,y:y-4,w:w+12,h:h+14}}
+  else if(kind==="point"){glide({x,y},360,()=>ripple({x,y}));box={x:x-4,y:y-4,w:30,h:30}}
+  let card=null;
+  if(text){
+    card=makeCard($("#notes"),{max:Math.min(420,innerWidth-40),calm:CALM});
+    card.style(style.bg,style.fg);
+    let p;
+    if(kind==="arrow"){
+      // The note sits off toward the middle of the screen, and the arrow runs from its nearest edge to the target.
+      const cw=card.measure(text),ch=37;
+      p={x:x>innerWidth/2?x-cw-90:x+90,y:y<innerHeight/2?y+60:y-60-ch};
+      p.x=Math.min(Math.max(8,p.x),innerWidth-cw-30);p.y=Math.min(Math.max(8,p.y),innerHeight-ch-8);
+    }else p=notePlace(card,text,box);
+    card.el.style.left=p.x+"px";card.el.style.top=p.y+"px";
+    card.write(text,true);
+    item.card=card;
+    if(kind==="arrow"){
+      const cw=card.measure(text),ch=37,pad=8;
+      const s={x:Math.min(Math.max(x,p.x-pad),p.x+cw+pad),y:Math.min(Math.max(y,p.y-pad),p.y+ch+pad)};
+      const [line,head]=arrowPaths(s,{x,y});
+      item.paths.push(ink(line,220),ink(head,90,220));
+      box={x:Math.min(s.x,x)-10,y:Math.min(s.y,y)-10,w:Math.abs(s.x-x)+20,h:Math.abs(s.y-y)+20};
+    }
+  }else if(kind==="arrow"){
+    const s={x:x+Math.min(110,innerWidth-x-20),y:Math.max(20,y-80)};
+    const [line,head]=arrowPaths(s,{x,y});
+    item.paths.push(ink(line,220),ink(head,90,220));
+    box={x:Math.min(s.x,x)-10,y:Math.min(s.y,y)-10,w:Math.abs(s.x-x)+20,h:Math.abs(s.y-y)+20};
+  }
+  const z=item.zone;closable(z,()=>unmark(item));
+  setZone(z,box.x,box.y,box.w,box.h);
+  document.body.append(z);
+  marks.push(item);
+  kick();
+  // The card's area counts too, once it has its size.
+  setTimeout(()=>{if(card&&marks.includes(item)){const r=card.el.getBoundingClientRect(),b=z.getBoundingClientRect(),l=Math.min(r.left,b.left),t=Math.min(r.top,b.top);setZone(z,l,t,Math.max(r.right,b.right)-l,Math.max(r.bottom,b.bottom)-t)}zones()},900);
+  zones();
+}
+// WebKit pauses fades in a window it takes for hidden, so after its time a fade is simply over.
+function settled(e){e.style.transition="";setTimeout(()=>e.style.transition="none",350)}
+// Words and things in other colors: pictures of them, laid exactly over the real ones.
+let painted=0;
+// Other words where some were. The old ones are measured, to find the font, size and line they were written in.
+const ruler=document.createElement("canvas").getContext("2d");
+const FONTS=["-apple-system,system-ui,sans-serif","Helvetica,Arial,sans-serif","Menlo,monospace","Georgia,serif","Times,serif"];
+function words(t){
+  const weight=t.bold?700:400,measure=(text,size,font)=>{ruler.font=`${weight} ${size}px ${font}`;return ruler.measureText(text)};
+  const tries=FONTS.map((font,i)=>{
+    const m=measure(t.old,100,font),size=100*t.w/Math.max(1,m.actualBoundingBoxLeft+m.actualBoundingBoxRight);
+    const tall=(m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)*size/100;
+    // The usual font, unless another one clearly fits better.
+    return{font,size,m,off:Math.abs(Math.log(tall/t.h))+(i?.05:0)};
+  });
+  const best=tries.reduce((a,b)=>b.off<a.off?b:a),k=best.size/100,base=t.y+t.h-best.m.actualBoundingBoxDescent*k;
+  let size=best.size;
+  const need=measure(t.text,size,best.font).width,fit=Math.min(1,t.room/need),thin=Math.max(.84,fit);
+  size*=Math.max(.6,fit/thin);
+  const n=measure(t.text,size,best.font),A=n.fontBoundingBoxAscent,D=n.fontBoundingBoxDescent;
+  const s=document.createElement("span");s.textContent=t.text;
+  if(t.color==="rainbow"||t.color==="cycle")s.className=t.color;
+  s.style.cssText=`font:${weight} ${size}px/1 ${best.font};top:${base-(size-A-D)/2-A}px;`;
+  if(t.color==="cycle")s.style.color="#eb1428";else if(t.color!=="rainbow")s.style.color=t.color;
+  if(t.mid!=null){s.style.left=t.mid+"px";s.style.transform=`translateX(-50%) scaleX(${thin})`}
+  else{s.style.left=t.x+best.m.actualBoundingBoxLeft*k+"px";s.style.transformOrigin="0 0";s.style.transform=`scaleX(${thin})`}
+  return s;
+}
+async function paint(m){
+  const p=$("#paint"),mine=++painted;
+  if(m.hide){p.className="off";return}
+  const all=m.all.map(a=>{const i=new Image();i.src=a.src;if(a.cycle)i.className="cycle";i.style.cssText=`left:${a.x}px;top:${a.y}px;width:${a.w}px;height:${a.h}px`;return i});
+  // Shown only once every picture can be, so nothing flashes.
+  await Promise.all(all.map(i=>i.decode().catch(()=>{})));
+  if(mine!==painted)return;
+  p.replaceChildren(...all,...(m.texts||[]).map(words));p.className=p.childElementCount?"on":"";settled(p);
+}
+// A hole over the window in front, in a shadow that covers the rest.
+function focusOn(m){
+  const f=$("#focus"),[x,y,w,h]=m.at||[innerWidth/2,innerHeight/2,0,0];
+  if((f.style.opacity==1)!==!!m.dark){f.style.opacity=m.dark?1:0;settled(f)}
+  if(!m.dark)return;
+  f.style.boxShadow=`0 0 0 9999px rgba(0,0,0,${m.dark/100})`;
+  f.style.left=x+"px";f.style.top=y+"px";f.style.width=w+"px";f.style.height=h+"px";
+}
+function captions(v){
+  const c=$("#captions"),all=(v||[]).filter(Boolean);
+  c.style.display=all.length?"block":"none";
+  c.replaceChildren(...all.map((t,i)=>{const d=document.createElement("div"),s=document.createElement("span");s.textContent=t;d.append(s);if(all.length>1&&!i)d.className="old";return d}));
+}
+function light(at){
+  const f=$("#follow");f.style.opacity=at?1:0;settled(f);
+  if(at)["left","top","width","height"].forEach((k,i)=>f.style[k]=at[i]+[-6,-4,12,8][i]+"px");
+}
+// Drawings the user asked for. They stay until they are taken away.
+const pins=new Map(),bound=new Map();
+function unpin(name,tell){
+  const k=pins.get(name);if(!k)return;
+  pins.delete(name);bound.delete(name);clearTimeout(k.timer);k.zone.remove();k.img.style.transition="";k.img.classList.remove("on");setTimeout(()=>k.img.remove(),260);
+  if(tell)send({a:"gone",name});
+  zones();
+}
+// Where the drawing has anything in it, from a small copy of it.
+function extent(img){
+  const S=4,w=Math.ceil(innerWidth/S),h=Math.ceil(innerHeight/S),c=document.createElement("canvas");c.width=w;c.height=h;
+  const g=c.getContext("2d");g.drawImage(img,0,0,w,h);
+  const d=g.getImageData(0,0,w,h).data;let l=w,t=h,r=-1,b=-1;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]>8){if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>b)b=y}
+  return r<0?[0,0,innerWidth,innerHeight]:[l*S,t*S,(r-l+1)*S,(b-t+1)*S];
+}
+// A small page of its own, shut off from this one and from the internet.
+function live(l){
+  const f=document.createElement("iframe");f.className="pin";f.setAttribute("sandbox","allow-scripts");f.setAttribute("scrolling","no");f.tabIndex=-1;
+  f.style.cssText=`left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px;transform:scale(${l.k})`;
+  f.srcdoc=`<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden;height:100%;font-family:-apple-system,system-ui,sans-serif}</style>${l.html}`;
+  return f;
+}
+async function draw(m){
+  const img=m.live?live(m.live):new Image();
+  if(!m.live){img.className="pin";img.src=m.src;await img.decode().catch(()=>{})}
+  const win=bound.get(m.name)||0;unpin(m.name);if(win)bound.set(m.name,win);
+  const k={img,zone:document.createElement("div"),timer:0,win};
+  closable(k.zone,()=>unpin(m.name,true));
+  let at=[0,0,innerWidth,innerHeight];if(m.live)at=[m.live.x,m.live.y,m.live.w*m.live.k,m.live.h*m.live.k];else try{at=extent(img)}catch{}
+  setZone(k.zone,...at);
+  $("#pins").append(img);document.body.append(k.zone);pins.set(m.name,k);
+  img.getBoundingClientRect();img.classList.add("on");settled(img);
+  if(m.seconds)k.timer=setTimeout(()=>unpin(m.name,true),m.seconds*1000);
+  zones();
+}
+function clearAll(){[...marks].forEach(m=>unmark(m))}
+function restyle(bg,fg){
+  style={bg:bg||"",fg:fg||""};
+  document.documentElement.style.setProperty("--bg",/^(rainbow|cycle|)$/.test(style.bg)?"#fff":style.bg);
+  marks.forEach(m=>m.card&&m.card.style(style.bg,style.fg));
+}
+window.dive=m=>{
+  switch(m.t){
+    case"go":leavePoint();glide({x:m.x,y:m.y},m.ms||300);break;
+    case"tap":if(shown)ripple({x:m.x,y:m.y});break;
+    case"over":[...marks,...pins.values()].forEach(k=>{const[l,t,w,h]=reach(k).area;k.zone.classList.toggle("on",m.x!=null&&m.x>=l&&m.x<=l+w&&m.y>=t&&m.y<=t+h)});break;
+    case"hand":$("#me").classList.toggle("wait",m.v==="wait");break;
+    case"rest":rest();break;
+    case"show":mark(m);break;
+    case"clear":clearAll();break;
+    case"paint":paint(m);break;
+    case"draw":draw(m);break;
+    case"win":follow(m);break;
+    case"bind":bound.set(m.name,m.win);{const k=pins.get(m.name);if(k)k.win=m.win}break;
+    case"erase":m.name?unpin(m.name):[...pins.keys()].forEach(n=>unpin(n));break;
+    case"focus":focusOn(m);break;
+    case"captions":captions(m.v);break;
+    case"follow":light(m.at);break;
+    case"config":if(m.v){at=m.v.place;restyle(m.v.card_bg,m.v.card_fg)}break;
+  }
+};
+function step(now){
+  lastStep=now;stepCursor(now);
+  marks.forEach(k=>k.card&&k.card.step(now));
+  leaving.forEach(c=>{c.step(now);if(c.gone)leaving.delete(c)});
+}
+// Frames run only while something moves, so the layer costs nothing while Dive is idle.
+let running=false;
+const moving=()=>!!anim||leaving.size>0||marks.some(k=>k.card&&!k.card.still);
+function frame(now){step(now);if(moving())requestAnimationFrame(frame);else running=false}
+function kick(){if(!running){running=true;requestAnimationFrame(frame)}}
+// The same timer fallback as the top window: WebKit may treat this always-on-top window as hidden.
+setInterval(()=>{if(!running)return;const n=performance.now();if(n-lastStep>50){step(n);if(!moving())running=false}},16);
+send({a:"ready_overlay"});
+</script>
+</body>
+</html>

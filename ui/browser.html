@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dive Browser</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#0f0f15;color:#eef0f5;font:14px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;color-scheme:dark}
+body{display:flex;align-items:center;gap:4px;padding:0 14px;border-bottom:1px solid #22222e}
+button{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:10px;background:none;color:#eef0f5;cursor:pointer}
+button:hover:not(:disabled){background:#1c1c27}
+button:disabled{opacity:.28;cursor:default}
+button:focus-visible{outline:2px solid #a78bfa;outline-offset:-2px}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+form{flex:1;display:flex;justify-content:center;padding:0 10px}
+input{width:100%;max-width:680px;height:36px;padding:0 18px;border:1px solid #22222e;border-radius:18px;background:#16161f;color:inherit;font:inherit;text-align:center;outline:none}
+input:focus{border-color:rgba(167,139,250,.6);text-align:left}
+input::placeholder{color:#7b8294}
+#line{position:fixed;left:0;bottom:0;height:2px;width:0;background:linear-gradient(90deg,#a78bfa,#22d3ee);opacity:0;transition:opacity .4s}
+body.loading #line{opacity:1;width:80%;transition:width 6s cubic-bezier(.1,.7,.3,1)}
+.even{width:76px}
+@media (prefers-reduced-motion:reduce){body.loading #line{transition:none}}
+</style>
+</head>
+<body>
+<button id="back" aria-label="Back" title="Back" disabled><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<button id="forward" aria-label="Forward" title="Forward" disabled><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+<button id="reload" aria-label="Reload" title="Reload"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/></svg></button>
+<form id="f"><input id="a" aria-label="Address or search" placeholder="Search or type an address" autocomplete="off" autocapitalize="off" spellcheck="false"></form>
+<div class="even"></div>
+<div id="line"></div>
+<script>
+const $=s=>document.querySelector(s),send=o=>window.ipc.postMessage(JSON.stringify(o));
+let url="";
+const shown=()=>{const u=url.replace(/^https?:\/\/(www\.)?/,"");return u.replace(/\/$/,"")};
+for(const k of["back","forward","reload"])$("#"+k).onclick=()=>send({a:k});
+$("#f").onsubmit=e=>{e.preventDefault();const v=$("#a").value.trim();if(v){$("#a").blur();send({a:"go",v})}};
+$("#a").onfocus=()=>{$("#a").value=url;requestAnimationFrame(()=>$("#a").select())};
+$("#a").onblur=()=>{$("#a").value=shown()};
+$("#a").onkeydown=e=>{if(e.key==="Escape")$("#a").blur()};
+window.address=()=>$("#a").focus();
+window.page=s=>{
+  url=s.url;$("#back").disabled=!s.back;$("#forward").disabled=!s.forward;
+  if(typeof s.loading==="boolean")document.body.classList.toggle("loading",s.loading);
+  if(document.activeElement!==$("#a"))$("#a").value=shown();
+};
+</script>
+</body>
+</html>
