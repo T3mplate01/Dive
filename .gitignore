@@ -1,0 +1,12 @@
+.DS_Store
+/target/
+/dist/
+/.claude/
+# Built from source by scripts/crispasr.sh.
+/native/crispasr
+# Notes, logs and results from daily use: these hold personal details and stay on this Mac.
+/HANDOFF*.md
+/BUG-HUNT-REPORT.md
+/rules-*.jsonl
+/scripts/test/research-*/
+/scripts/test/speed-*/
