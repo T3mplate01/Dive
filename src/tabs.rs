@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 #[path = "win/tabs.rs"]
 mod system;
 #[cfg(windows)]
-use system::{close, go, known, tabs};
+use system::{close, close_site, go, known, tabs};
 
 #[derive(Clone, Debug, PartialEq)]
 struct Tab {
@@ -51,6 +51,8 @@ pub fn act(a: &Value) -> Result<String, String> {
             }
             Ok(format!("Closed {} tabs that were open twice: {}", twice.len(), one_line(&twice.iter().map(|t| t.title.as_str()).collect::<Vec<_>>().join(", "), 300)))
         }
+        #[cfg(windows)]
+        "close_site" => close_site(&app, a["to"].as_str().unwrap_or("")),
         other => Err(format!("Unknown: {other}")),
     }
 }

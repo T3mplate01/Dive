@@ -115,7 +115,7 @@ pub fn serve(say: impl Fn(&str)) {
         *lock(&OWN) = Some(Heard { ear: Ear::default(), all: VecDeque::new(), at: None });
         let open = crate::mac::access().0.then(Sight::sound).flatten();
         if open.is_none() && !std::mem::replace(&mut told, true) {
-            say("Dive cannot tell your Mac's own sound from yours yet");
+            say(&format!("Dive cannot tell your {}'s own sound from yours yet", crate::here::PC));
         }
         while let Some(s) = &open
             && on()

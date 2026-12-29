@@ -24,7 +24,7 @@ pub fn tells(f: Tell) {
     let _ = TELL.set(f);
 }
 
-fn tell(what: &str) {
+pub fn tell(what: &str) {
     if let Some(f) = TELL.get() {
         f(what);
     }

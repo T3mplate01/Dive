@@ -857,7 +857,11 @@ pub fn types(tool: &str, a: &Value) -> bool {
     let s = |k: &str| a[k].as_str().unwrap_or("");
     match tool {
         // For any other key it makes no difference where it goes.
-        "press_keys" => s("keys").to_lowercase().split('+').any(|k| ["cmd", "command", "ctrl", "control", "return", "enter", "space"].contains(&k.trim())),
+        "press_keys" => {
+            let keys = s("keys").to_lowercase();
+            let has = |all: &[&str]| keys.split('+').any(|k| all.contains(&k.trim()));
+            has(&["cmd", "command", "ctrl", "control", "return", "enter", "space"]) || cfg!(windows) && has(&["shift"]) && has(&["delete", "del"])
+        }
         "type_text" => s("text").contains('\n'),
         "applescript" => types_keys(s("script")),
         "shell" => types_keys(s("command")),
@@ -1307,7 +1311,7 @@ mod tests {
         }
         assert_eq!(is("shell", json!({ "command": "rm ~/Desktop/a.txt" }), &[], &f("")), Some(Kind::Delete));
         assert_eq!(is("applescript", json!({ "script": "tell application \"Finder\" to empty trash" }), &[], &f("")), Some(Kind::Delete));
-        for fine in ["ls ~/Downloads", "curl -s https://example.com", "mv ~/Desktop/a ~/.Trash/", "rsync -a ~/x ~/y", "vercel logs", "rm /tmp/x", "git status", "curl -d a http://localhost:3000"] {
+        for fine in ["ls ~/Downloads", "curl -s https://example.com", "mv ~/Desktop/a ~/.Trash/", "rsync -a ~/x ~/y", "vercel logs", if cfg!(windows) { "rm $env:TEMP\\x" } else { "rm /tmp/x" }, "git status", "curl -d a http://localhost:3000"] {
             assert_eq!(is("shell", json!({ "command": fine }), &[], &f("")), None, "{fine}");
         }
         assert_eq!(is("applescript", json!({ "script": "tell application \"Notes\" to make new note with properties {body:\"send this\"}" }), &[], &f("")), None);

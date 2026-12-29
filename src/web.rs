@@ -61,7 +61,7 @@ pub fn connect(post: Post) {
     let _ = POST.set(post);
 }
 
-fn post(d: Do) -> bool {
+pub fn post(d: Do) -> bool {
     POST.get().map(|p| p(d)).is_some()
 }
 
@@ -117,8 +117,7 @@ impl Browser {
             .with_background_color((10, 10, 15, 255))
             .build(target)
             .map_err(|e| e.to_string())?;
-        let bar = crate::panel::view()
-            .with_html(include_str!("../ui/browser.html"))
+        let bar = crate::panel::own(include_str!("../ui/browser.html").into())
             .with_ipc_handler(|r: wry::http::Request<String>| {
                 let m: Value = serde_json::from_str(r.body()).unwrap_or(Value::Null);
                 let v = m["v"].as_str().unwrap_or("");
@@ -162,6 +161,8 @@ impl Browser {
         let b = Self { window, bar, page };
         b.lay_out();
         crate::panel::never_hidden(&b.page);
+        crate::panel::keys(&b.bar, true);
+        crate::panel::keys(&b.page, true);
         b.appear(false);
         OPEN.store(true, SeqCst);
         Ok(b)

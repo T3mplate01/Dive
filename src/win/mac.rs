@@ -194,6 +194,12 @@ pub fn open_in(url: &str, app: Option<&str>) -> Result<String, String> {
 }
 
 pub fn open_path(path: &str, app: Option<&str>) -> Result<String, String> {
+    if let Some((_, name)) = [("shell:RecycleBinFolder", "the Recycle Bin"), ("shell:AppsFolder", "the apps")].iter().find(|f| f.0 == path) {
+        let was = os::tops();
+        os::launch("explorer.exe", Some(path))?;
+        os::follow(was, |h| os::class(h) == "CabinetWClass");
+        return Ok(format!("Opened {name}"));
+    }
     let full = expand(path.trim());
     if !full.is_absolute() {
         return Err("A path must start with a drive, like C:\\, or with ~/".into());

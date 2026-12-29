@@ -23,6 +23,7 @@ mod follow;
 mod game;
 mod gate;
 mod hand;
+mod here;
 mod ink;
 mod keys;
 mod later;
@@ -57,6 +58,9 @@ mod record;
 #[path = "win/recorder.rs"]
 mod recorder;
 mod report;
+#[cfg(windows)]
+#[path = "win/say.rs"]
+mod say;
 mod scribe;
 mod second;
 #[cfg_attr(windows, path = "win/sight.rs")]
@@ -167,9 +171,14 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         "report" => match report::write(sh, &v, m["at"].as_u64().unwrap_or(0)) {
             Ok(file) => {
                 sh.send(json!({ "t": "reported" }));
-                let mut c = engine::cmd("open");
-                c.arg("-R").arg(file);
-                std::thread::spawn(move || c.status());
+                #[cfg(windows)]
+                let _ = os::launch("explorer.exe", Some(&format!("/select,{}", os::quoted(&file.display().to_string()))));
+                #[cfg(target_os = "macos")]
+                {
+                    let mut c = engine::cmd("open");
+                    c.arg("-R").arg(file);
+                    std::thread::spawn(move || c.status());
+                }
             }
             Err(e) => sh.problem(e),
         },
@@ -422,7 +431,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
         };
         let second = || {
             if let Err(e) = g.second.start() {
-                g.log(format!("Hearing without macOS's own recognizer: {e}"));
+                g.log(format!("Hearing without {}: {e}", if cfg!(windows) { "the second recognizer" } else { "macOS's own recognizer" }));
             }
         };
         guard();
@@ -492,7 +501,7 @@ fn main() {
         // What the AI is told, for checking it without starting the app.
         Some("prompt") => {
             let which = std::env::args().nth(2).unwrap_or_default();
-            return println!("{}{}", engine::system(engine::MOST, "", match which.as_str() { "mind" => engine::Who::Mind, "gpt" => engine::Who::Gpt, "quick" => engine::Who::Quick, "quickmind" => engine::Who::QuickMind, "deep" => engine::Who::Deep, _ => engine::Who::Claude }), if which == "gpt" { format!("\n\n{}", engine::GPT) } else { String::new() });
+            return println!("{}{}", engine::system(engine::MOST, "", match which.as_str() { "mind" => engine::Who::Mind, "gpt" => engine::Who::Gpt, "quick" => engine::Who::Quick, "quickmind" => engine::Who::QuickMind, "deep" => engine::Who::Deep, _ => engine::Who::Claude }), if which == "gpt" { format!("\n\n{}", engine::for_gpt()) } else { String::new() });
         }
         Some("names") => return quick::list(std::env::args().nth(2).and_then(|p| p.parse().ok()).unwrap_or(0)),
         _ => {}
@@ -553,8 +562,7 @@ fn main() {
     panel::through(&island, true);
 
     let (sh1, p1) = (sh.clone(), event_loop.create_proxy());
-    let webview = panel::view()
-        .with_html(include_str!("../ui/index.html"))
+    let webview = panel::own(include_str!("../ui/index.html").into())
         .with_ipc_handler(move |r: Request<String>| {
             if let Ok(m) = serde_json::from_str::<Value>(r.body()) {
                 handle(&sh1, &p1, &m);
@@ -562,11 +570,11 @@ fn main() {
         })
         .build(&window)
         .expect("webview");
+    panel::keys(&webview, false);
     let (sh2, p2) = (sh.clone(), event_loop.create_proxy());
-    let isle = panel::view()
+    let isle = panel::own(page(include_str!("../ui/island.html")))
         .with_transparent(true)
         .with_accept_first_mouse(true)
-        .with_html(page(include_str!("../ui/island.html")))
         // WebKit pauses a page it thinks is hidden, and it can think so of this always-on-top window while it is on screen.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_ipc_handler(move |r: Request<String>| {
@@ -576,6 +584,7 @@ fn main() {
         });
     let isle = panel::put(isle, &island).expect("island view");
     panel::never_hidden(&isle);
+    panel::keys(&isle, false);
     panel::resize(&island, &isle, ((screen_w - MARK.0) / 2.0, MARK.0, MARK.1));
 
     let (sx, sy, sw, shh) = mac::screen();
@@ -598,10 +607,9 @@ fn main() {
     panel::through(&layer, true);
     panel::float_over_everything(&layer, Some(1000));
     let (sh3, p3) = (sh.clone(), event_loop.create_proxy());
-    let overlay = panel::view()
+    let overlay = panel::own(page(include_str!("../ui/overlay.html")))
         .with_transparent(true)
         .with_accept_first_mouse(true)
-        .with_html(page(include_str!("../ui/overlay.html")))
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_ipc_handler(move |r: Request<String>| {
             // It also shows live things the AI wrote, which must not be able to speak for the user.
@@ -679,11 +687,11 @@ fn main() {
                 }
             }
             Event::UserEvent(Ev::Shortcut(name, v)) => {
-                let r = if keys::fits(&v) { shortcuts.set(&name, &v) } else { Err("Use Control, Option or Command with one more key".into()) };
+                let r = if keys::fits(&v) { shortcuts.set(&name, &v) } else { Err(if cfg!(windows) { "Use Ctrl, Alt or Win with one more key" } else { "Use Control, Option or Command with one more key" }.into()) };
                 let text = match r {
                     Ok(()) => {
                         prefs::change(&sh, &name, &v);
-                        if keys::systems(&v) { format!("macOS uses {} too. If it does nothing here, choose another.", keys::said(&v)) } else { String::new() }
+                        if keys::systems(&v) { format!("{} uses {} too. If it does nothing here, choose another.", here::OS, keys::said(&v)) } else { String::new() }
                     }
                     Err(e) => e + ".",
                 };

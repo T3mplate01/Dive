@@ -78,12 +78,16 @@ pub fn close(app: &str, t: &Tab) -> Result<(), String> {
 
 // With the addresses of those that are called the same, for which each has to be shown for a moment.
 pub fn known(app: &str) -> Result<Vec<Tab>, String> {
-    let mut found = all(app)?;
+    let found = all(app)?;
     let mut called: HashMap<String, usize> = HashMap::new();
     found.iter().for_each(|t| *called.entry(t.1.title.clone()).or_default() += 1);
+    Ok(visited(found, |t| called[&t.title] > 1))
+}
+
+fn visited(mut found: Vec<(HWND, Tab, ax::El)>, which: impl Fn(&Tab) -> bool) -> Vec<Tab> {
     let fronts: Vec<usize> = found.iter().enumerate().filter(|t| t.1.1.front).map(|t| t.0).collect();
     for (h, t, e) in &mut found {
-        if t.front || called[&t.title] < 2 || !ax::choose_tab(e) {
+        if t.front || !which(t) || !ax::choose_tab(e) {
             continue;
         }
         let start = Instant::now();
@@ -96,5 +100,36 @@ pub fn known(app: &str) -> Result<Vec<Tab>, String> {
     for i in fronts {
         ax::choose_tab(&found[i].2);
     }
-    Ok(found.into_iter().map(|t| t.1).collect())
+    found.into_iter().map(|t| t.1).collect()
+}
+
+fn of_site(url: &str, name: &str) -> bool {
+    let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or("");
+    format!(".{host}").contains(&format!(".{name}."))
+}
+
+// Every tab of a site. Asked of the address, so a page that only speaks of it stays open.
+pub fn close_site(app: &str, name: &str) -> Result<String, String> {
+    let name = name.trim().to_lowercase();
+    if name.is_empty() {
+        return Err("Of which site?".into());
+    }
+    let mut all: Vec<Tab> = visited(all(app)?, |t| t.title.to_lowercase().contains(&name)).into_iter().filter(|t| of_site(&t.url, &name)).collect();
+    if all.is_empty() {
+        return Err(format!("No tab of {name}"));
+    }
+    all.sort_by_key(|t| std::cmp::Reverse((t.window, t.n)));
+    for t in &all {
+        close(app, t)?;
+    }
+    Ok(format!("Closed the tabs of {name}: {}", all.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_site_by_its_address() {
+        let is = super::of_site;
+        assert!(is("https://www.youtube.com/watch?v=1", "youtube") && is("https://youtube.com", "youtube") && !is("https://a.nl/youtube.com", "youtube") && !is("https://notyoutube.com/", "youtube") && !is("", "youtube"));
+    }
 }

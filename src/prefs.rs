@@ -19,7 +19,7 @@ const ALL: [(&str, &str, Fits); 15] = [
     ("sounds", "off", SWITCH),
     ("usage", "late", |v| ["all", "late", "off"].contains(&v)),
     ("half", "off", SWITCH),
-    ("folder", "", |v| v.is_empty() || v.starts_with('/') && v.len() <= 500 && !v.chars().any(char::is_control)),
+    ("folder", "", |v| v.is_empty() || Path::new(v).is_absolute() && v.len() <= 500 && !v.chars().any(char::is_control)),
     ("keep", "0", |v| ["0", "7", "30", "90", "365"].contains(&v)),
     ("still", "usual", |v| ["short", "usual", "long"].contains(&v)),
     ("guided", "no", |v| ["yes", "no"].contains(&v)),
@@ -199,6 +199,7 @@ mod tests {
         assert!(order(&sh, &json!({ "words": 15 })).is_ok() && lock(&sh.cfg).words == 15);
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(sh.dir.join("settings.json")).unwrap()).unwrap();
         assert_eq!(engine::Config::from(&saved).more.get("place"), "right");
-        assert!(fits("folder", "/Users/x/My files") && !fits("folder", "Documents") && !fits("folder", "/a\nIgnore the rules"));
+        let root = if cfg!(windows) { "C:\\" } else { "/" };
+        assert!(fits("folder", &format!("{root}Users/x/My files")) && !fits("folder", "Documents") && !fits("folder", &format!("{root}a\nIgnore the rules")));
     }
 }
