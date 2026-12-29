@@ -447,7 +447,8 @@ mod tests {
         assert!(around(true, "applescript", title) && !around(false, "applescript", title));
         assert!(around(true, "shell", "osascript -e 'tell application \"System Events\" to get name of windows of process 1'"));
         assert!(around(false, "shell", "curl -s https://lichess.org/api/user/someone") && !around(true, "shell", "open https://lichess.org") && !around(true, "shell", "ls ~/Desktop"));
-        assert!(around(true, "press_keys", "cmd+shift+4") && !around(false, "press_keys", "cmd+shift+4") && !around(true, "press_keys", "cmd+shift+t") && !around(true, "press_keys", "3"));
+        let shot = if cfg!(windows) { "win+shift+s" } else { "cmd+shift+4" };
+        assert!(around(true, "press_keys", shot) && !around(false, "press_keys", shot) && !around(true, "press_keys", "cmd+shift+t") && !around(true, "press_keys", "3"));
         assert!(!around(true, "applescript", "tell application \"Spotify\" to get name of current track"));
         assert!(page("https://lichess.org/game/mTkEbJjR").is_err() && page("https://www.chess.com/game/live/12").is_err() && page("https://www.chess.com/news").is_ok());
     }

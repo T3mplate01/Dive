@@ -972,7 +972,7 @@ mod tests {
         assert!(!repeated("scroll", &json!({ "down": 1 })) && !repeated("scroll", &json!({ "down": 1 })));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         for want in ["screenshot", "click", "drag", "scroll", "move_mouse", "shell", "applescript", "type_text", "press_keys"] {
-            assert!(names.contains(&want), "{want}");
+            assert_eq!(names.contains(&want), want != "applescript" || cfg!(target_os = "macos"), "{want}");
         }
         let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
         png.extend_from_slice(&1280u32.to_be_bytes());

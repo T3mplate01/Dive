@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(plain_ands("Tom & Jerry &amp; &#9733; R&D"), "Tom &amp; Jerry &amp; &#9733; R&amp;D");
         assert!(drawing("<text x='9' y='9'>Tom & Jerry</text>").unwrap().starts_with("data:image/svg+xml;base64,"));
         assert!(drawing("<circle r='3'").unwrap_err().contains("mistake") && drawing(" ").is_err());
-        assert!(drawing("<image href='https://example.com/a.png'/>").unwrap_err().contains("not on this Mac"));
+        assert!(drawing("<image href='https://example.com/a.png'/>").unwrap_err().contains(&format!("not on this {}", crate::here::PC)));
         assert!(drawing("<image href='/nope/a.png'/>").is_err() && piece_of_screen("1,2,3").is_err());
         assert!(widget("<b>hi</b>", &json!({ "x": 1, "y": 1 })).is_err() && widget("<b>hi</b>", &json!({ "x": 1, "y": 1, "w": 90, "h": 40 })).is_ok());
         let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/icon.png");

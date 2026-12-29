@@ -146,7 +146,10 @@ fn card(sh: &Shared, bg: &str, fg: &str) {
 static REPEATS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 static REPEATED: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "macos")]
 pub const CAN: [&str; 13] = ["click", "move_mouse", "drag", "scroll", "type_text", "press_keys", "open", "browser", "media", "volume", "shell", "applescript", "run_shortcut"];
+#[cfg(windows)]
+pub const CAN: [&str; 12] = ["click", "move_mouse", "drag", "scroll", "type_text", "press_keys", "open", "browser", "media", "volume", "shell", "run_shortcut"];
 
 fn repeat(sh: &std::sync::Arc<Shared>, m: &Value) -> Result<String, String> {
     let steps: Vec<(String, Value)> = m["steps"].as_array().into_iter().flatten().map(|s| (s["tool"].as_str().unwrap_or("").to_string(), s["args"].clone())).collect();
