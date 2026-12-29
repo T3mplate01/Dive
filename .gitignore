@@ -2,8 +2,9 @@
 /target/
 /dist/
 /.claude/
-# Built from source by scripts/crispasr.sh.
+# Built from source by scripts/crispasr.sh and scripts/windows/tools.ps1.
 /native/crispasr
+/native/windows/
 # Notes, logs and results from daily use: these hold personal details and stay on this Mac.
 /HANDOFF*.md
 /BUG-HUNT-REPORT.md

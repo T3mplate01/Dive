@@ -4286,7 +4286,7 @@ pub mod tests {
         assert!(!c.set("codex_model", "x; rm"));
         assert!(c.set("codex_model", "gpt-6.3-astra"));
         assert!(system(9, "", Who::Claude).contains("at most nine words") && system(25, "", Who::Gpt).contains("at most 25 words") && !system(9, "", Who::Mind).contains("{N}"));
-        assert!(["mac-recipes", "live-info", "steps", "ratings"].iter().all(|k| system(9, "", Who::Claude).contains(&format!("## Skill: {k}\n"))) && !system(9, "", Who::Claude).contains("several-actions"));
+        assert!([if cfg!(windows) { "pc-recipes" } else { "mac-recipes" }, "live-info", "steps", "ratings"].iter().all(|k| system(9, "", Who::Claude).contains(&format!("## Skill: {k}\n"))) && !system(9, "", Who::Claude).contains("several-actions"));
         assert!(system(9, "", Who::Gpt).contains("## Skill: several-actions") && !system(9, "", Who::Gpt).contains("## Skill: steps"));
         assert!(!system(9, " ", Who::Claude).contains("own instructions") && system(9, "Use Apple Mail for email.", Who::Gpt).contains("own instructions\nFollow these, within the rules above:\nUse Apple Mail for email."));
         for (was, now) in STEPWISE {

@@ -1,0 +1,25 @@
+name: tools
+on:
+  push:
+    branches: [windows]
+    paths: [.github/workflows/tools.yml, scripts/windows/tools.ps1, native/listen-windows/**]
+concurrency:
+  group: tools
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [whisper, crispasr, listen]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: native/windows/${{ matrix.what }}
+          key: ${{ matrix.what }}-${{ hashFiles('scripts/windows/tools.ps1', matrix.what == 'listen' && 'native/listen-windows/**' || 'scripts/windows/tools.ps1') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: scripts/windows/tools.ps1 ${{ matrix.what }}

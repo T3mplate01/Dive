@@ -33,7 +33,9 @@ jobs:
             ~/.cargo/git
             target
           key: windows-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-      - run: choco install ffmpeg --no-progress -y
+      - run: |
+          choco install ffmpeg --no-progress -y
+          Add-Content $env:GITHUB_PATH "$env:ChocolateyInstall\lib\ffmpeg\tools\ffmpeg\bin"
       - name: unit tests
         run: cargo test --release --locked -- --test-threads=4
         timeout-minutes: 10
