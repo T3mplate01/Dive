@@ -588,7 +588,7 @@ fn with_pictures(svg: &str) -> Result<String, String> {
         } else if link.starts_with('#') || link.starts_with("data:") {
             out += &format!("{quote}{link}{quote}");
         } else if !path.is_absolute() {
-            return Err(format!("{link} is not on this Mac: give a picture file's full path"));
+            return Err(format!("{link} is not on this {}: give a picture file's full path", crate::here::PC));
         } else {
             if std::fs::metadata(&path).map_err(|e| format!("{link}: {e}"))?.len() > PICTURE_MAX {
                 return Err(format!("{link} is too big to show"));

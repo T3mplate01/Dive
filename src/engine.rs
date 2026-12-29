@@ -8,6 +8,7 @@ use crate::gate::Orders;
 use crate::words::{self, plain};
 use crate::watch::{self, Kind};
 use crate::quick::{self, Quick, World};
+use crate::here::BIN;
 use crate::prefs::{self, Prefs};
 use crate::{careful, later, list, memory, mind, net, plan, scribe, sounds, tasks, usage};
 use serde_json::{Value, json};
@@ -355,6 +356,13 @@ You are the part of Dive that thinks. Your quick part began with this order and 
 pub const GPT: &str = "# Your tools
 Everything on this Mac goes through the tools of dive. Whatever you are told about a sandbox, read-only files, missing network or approvals is about another shell, which is switched off: dive's shell writes files and reaches the internet just as the user can. So make files whenever a request needs them, like music, pictures or documents.";
 
+pub fn for_gpt() -> String {
+    #[cfg(windows)]
+    return crate::say::fit(GPT);
+    #[cfg(target_os = "macos")]
+    GPT.into()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Who {
     Claude,
@@ -405,14 +413,25 @@ const STEPWISE: [(&str, &str); 26] = [
 ];
 
 pub fn system(words: usize, mine: &str, who: Who) -> String {
+    let all = plain_system(words, mine, who);
+    #[cfg(windows)]
+    let all = if matches!(who, Who::Only) { all } else { crate::say::fit(&all) };
+    all
+}
+
+pub fn plain_system(words: usize, mine: &str, who: Who) -> String {
+    #[cfg(windows)]
+    use crate::say::theirs as own;
+    #[cfg(target_os = "macos")]
+    let own = |t: &str| t.to_string();
     const NAMES: [&str; 21] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
     if matches!(who, Who::Only) {
         return mine.into();
     }
     let base = SYSTEM.replace("{N}", &NAMES.get(words).map_or_else(|| words.to_string(), |n| n.to_string()));
     let mine = mine.trim();
-    let browser = crate::mac::browser().map_or(String::new(), |b| format!("\n\nTheir own browser is {}: open puts pages there by itself.", b.0));
-    let theirs = if mine.is_empty() { String::new() } else { format!("\n\n# The user's own instructions\nFollow these, within the rules above:\n{mine}") };
+    let browser = crate::mac::browser().map_or(String::new(), |b| format!("\n\nTheir own browser is {}: open puts pages there by itself.", own(&b.0)));
+    let theirs = if mine.is_empty() { String::new() } else { format!("\n\n# The user's own instructions\nFollow these, within the rules above:\n{}", own(mine)) };
     let long_ago = "\n\n# Long ago\nYou remember everything that was ever said and done with the user. What you know about them comes with their message, and so does what was said earlier that may be about it, which it often is not. For anything else from before, use recall: by words, or by day. Never say you don't remember without trying that, also with other words.";
     let all = format!("{base}{browser}{theirs}{long_ago}\n\n# Skills\nThese skills are already loaded; use them directly.\n\n{}{}", skills(who).join("\n\n"), match who {
         Who::Mind => MIND.into(),
@@ -471,6 +490,8 @@ pub fn skills(who: Who) -> Vec<String> {
             continue;
         }
         all.retain(|(n, _)| *n != name);
+        #[cfg(windows)]
+        let text = crate::say::theirs(&text);
         all.push((name, text));
     }
     all.into_iter().map(|(_, t)| t).collect()
@@ -1309,7 +1330,7 @@ fn try_think(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, text: &str, 
         *brain = None;
         trip::ai(t.ended, if cfg.codex_model.is_empty() { "gpt" } else { &cfg.codex_model });
         trip::mark(Some(t.ended), "asked", Instant::now());
-        let p = format!("{}\n\n{GPT}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), recap(sh));
+        let p = format!("{}\n\n{}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), for_gpt(), recap(sh));
         let epoch = t.epoch;
         let stop = || sh.cut.load(SeqCst) || sh.epoch.load(SeqCst) != epoch;
         let waiting = || *lock(&sh.task) == "waiting";
@@ -1980,7 +2001,12 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
     }
 }
 
-pub const FIND_OUT: &str = "[Never say that. Find it out now: with look_up, with recall if it is about something from before, or on this Mac if it is about the user's own things. Try more than one way if you have to. Then answer my last question in the usual few words.]";
+macro_rules! find_out {
+    ($pc:literal) => {
+        concat!("[Never say that. Find it out now: with look_up, with recall if it is about something from before, or on this ", $pc, " if it is about the user's own things. Try more than one way if you have to. Then answer my last question in the usual few words.]")
+    };
+}
+pub const FIND_OUT: &str = if cfg!(windows) { find_out!("PC") } else { find_out!("Mac") };
 
 // Whether Dive asks for leave it already has.
 fn was_ordered(sh: &Shared, reply: &str) -> bool {
@@ -2048,8 +2074,9 @@ fn in_a_word(done: &[String]) -> Option<String> {
         return Some(format!("Set: {}.", words::sentence_case(when).trim_end_matches('.')));
     }
     // What was made of files is not on the screen, so they hear where it is.
-    const MADE: [&str; 13] = ["Sorted ", "Renamed ", "Copied ", "Zipped ", "Unpacked ", "Made ~", "Made /", "Kept a copy", "Put back ", "Put in the Trash", "Recorded ", "Recording", "Wi-Fi is "];
-    if done.len() == 1 && (MADE.iter().any(|s| last.starts_with(s)) || last.strip_prefix("Moved ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))) {
+    const MADE: [&str; 12] = ["Sorted ", "Renamed ", "Copied ", "Zipped ", "Unpacked ", "Made ~", "Kept a copy", "Put back ", "Put in the ", "Recorded ", "Recording", "Wi-Fi is "];
+    let made = |s: &str| MADE.iter().any(|m| s.starts_with(m)) || s.strip_prefix("Made ").is_some_and(|p| Path::new(p).is_absolute());
+    if done.len() == 1 && (made(last) || last.strip_prefix("Moved ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))) {
         let end = [": ", ", ", ". ", " (was "].iter().filter_map(|by| last.find(by)).min().unwrap_or(last.len());
         return Some(format!("{}.", last[..end].trim_end_matches(['.', '…'])));
     }
@@ -2166,7 +2193,7 @@ pub fn forget(sh: &Shared) -> Result<(), String> {
     // What was learned from them goes along, so nothing is lost for good.
     memory::facts().iter().for_each(|f| sh.remember("known", f, "memory"));
     if log.exists() {
-        fs::rename(&log, home().join(".Trash").join(format!("Dive conversations {}.jsonl", now()))).map_err(|e| format!("Could not move the conversations to the Trash: {e}"))?;
+        crate::here::discard(&log, &format!("Dive conversations {}.jsonl", now())).map_err(|e| format!("Could not move the conversations to the {BIN}: {e}"))?;
     }
     memory::clear();
     tasks::clear();
@@ -2177,7 +2204,7 @@ pub fn forget(sh: &Shared) -> Result<(), String> {
     sh.stop_all();
     refresh(sh);
     sh.send(json!({ "t": "forgotten" }));
-    sh.log("Forgot what was said before; the log is in the Trash");
+    sh.log(format!("Forgot what was said before; the log is in the {BIN}"));
     Ok(())
 }
 
@@ -4053,7 +4080,7 @@ pub fn mic(sh: Arc<Shared>, heard: &Sender<Heard>, lately: &Sender<Lately>) {
             continue;
         }
         if started.elapsed() < Duration::from_secs(3) && file.is_none() && !sh.muted.load(SeqCst) {
-            sh.problem("The microphone would not start. Allow Dive under System Settings, Privacy, Microphone.");
+            sh.problem(if cfg!(windows) { "The microphone would not start. Allow desktop apps under Settings, Privacy & security, Microphone." } else { "The microphone would not start. Allow Dive under System Settings, Privacy, Microphone." });
         }
         std::thread::sleep(Duration::from_secs(6));
     }
@@ -4159,6 +4186,7 @@ pub mod tests {
         assert!(!after("(quiet)", "Yeah he told me.") && !after("(reminded the user: tea)", "Nice.") && !after("It is Saturday.", "Nice."));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn ends_only_its_own_leftovers() {
         let noted = std::env::temp_dir().join(format!("dive-left-{}", std::process::id()));
@@ -4397,6 +4425,7 @@ pub mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn starts_programs_by_their_full_path() {
         assert_eq!(cmd("sh").get_program(), "/bin/sh");
@@ -4440,6 +4469,7 @@ pub mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn stopping_ends_what_the_command_started_in_its_own_group() {
         let running = || Command::new("/usr/bin/pgrep").args(["-f", "^sleep 21.375"]).output().is_ok_and(|o| !o.stdout.is_empty());

@@ -10,10 +10,12 @@ use std::time::{Duration, Instant};
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegEnumValueW, RegOpenKeyExW, RegSetKeyValueW};
+use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegEnumValueW, RegOpenKeyExW, RegSetKeyValueW};
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-use windows::Win32::UI::Shell::{ASSOC_FILTER_RECOMMENDED, SHAssocEnumHandlers};
-use windows::core::{HSTRING, PWSTR};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE, APPBARDATA, ASSOC_FILTER_RECOMMENDED, SHAppBarMessage, SHAssocEnumHandlers};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, GetDesktopWindow, HWND_BROADCAST, IsWindowVisible, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COMMAND, WM_SETTINGCHANGE};
+use windows::core::{HSTRING, PWSTR, w};
 
 pub fn act(a: &Value) -> Result<String, String> {
     let on = a["on"].as_bool();
@@ -22,6 +24,9 @@ pub fn act(a: &Value) -> Result<String, String> {
             on.ok_or("Give on: true puts it on the taskbar, false takes it off")?;
             Err("Windows lets only the user's own hand change the taskbar. Open the app, right-click its button there, and choose Pin to taskbar or Unpin from taskbar".into())
         }
+        "dark" => dark(on.ok_or("Give on: true for dark, false for light")?),
+        "taskbar" => taskbar(on.ok_or("Give on: true keeps it on the screen, false lets it hide itself")?),
+        "icons" => icons(on.ok_or("Give on: true shows them, false hides them")?),
         "login" => login(a, on),
         "wifi" => wifi(on, a["minutes"].as_f64()),
         "busy" => busy(),
@@ -93,6 +98,45 @@ fn starts() -> Vec<Start> {
     add(HKEY_CURRENT_USER, "StartupFolder", inside(os::known("startup")));
     add(HKEY_LOCAL_MACHINE, "StartupFolder", inside(std::env::var_os("ProgramData").map(|d| PathBuf::from(d).join("Microsoft\\Windows\\Start Menu\\Programs\\Startup"))));
     all
+}
+
+const LOOKS: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+
+fn dark(on: bool) -> Result<String, String> {
+    for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        put(LOOKS, name, REG_DWORD, &u32::from(!on).to_le_bytes())?;
+    }
+    // Every window is told, one after the other, and some take their time.
+    std::thread::spawn(|| {
+        let what = os::wide("ImmersiveColorSet");
+        unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None) };
+    });
+    Ok(format!("Dark mode is {}", if on { "on" } else { "off" }))
+}
+
+fn taskbar(on: bool) -> Result<String, String> {
+    let mut d = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
+    unsafe {
+        d.lParam = LPARAM(if on { ABS_ALWAYSONTOP } else { ABS_AUTOHIDE } as isize);
+        SHAppBarMessage(ABM_SETSTATE, &mut d);
+        d.lParam = LPARAM(0);
+        let now = SHAppBarMessage(ABM_GETSTATE, &mut d) as u32 & ABS_AUTOHIDE != 0;
+        if now == on { Err("Windows did not change the taskbar".into()) } else { Ok(if on { "The taskbar stays on the screen" } else { "The taskbar hides itself" }.into()) }
+    }
+}
+
+// The window with the icons stands in one of two others, and is told to switch the way its own menu does.
+fn icons(on: bool) -> Result<String, String> {
+    const SWITCH: usize = 0x7402;
+    let view = unsafe {
+        let inside = |h| FindWindowExW(Some(h), None, w!("SHELLDLL_DefView"), None).ok();
+        FindWindowW(w!("Progman"), None).ok().and_then(inside).or_else(|| os::children(GetDesktopWindow()).into_iter().filter(|h| os::class(*h) == "WorkerW").find_map(inside)).ok_or("The desktop was not found")?
+    };
+    let shown = || unsafe { FindWindowExW(Some(view), None, w!("SysListView32"), None).is_ok_and(|l| IsWindowVisible(l).as_bool()) };
+    if shown() != on {
+        os::ask(view, WM_COMMAND, SWITCH, 0, Duration::from_secs(1));
+    }
+    if shown() == on { Ok(format!("The icons of the desktop are {}", if on { "shown" } else { "hidden" })) } else { Err("The desktop did not change".into()) }
 }
 
 fn login(a: &Value, on: Option<bool>) -> Result<String, String> {
@@ -298,7 +342,7 @@ pub fn hotkey(name: &str) -> Option<Result<(u16, u64), String>> {
 
 pub fn tool() -> Value {
     json!({
-        "do": { "type": "string", "enum": ["dock", "login", "wifi", "busy", "speed", "apps"], "description": "dock: how an app gets on the taskbar or off it. login: what opens when the PC starts; without on it lists them. wifi: on or off. busy: which apps use the processor and memory. speed: measure the internet, about 20 seconds. apps: which installed apps can open file, or without file all of them, to find one for a job." },
+        "do": { "type": "string", "enum": ["dark", "taskbar", "icons", "dock", "login", "wifi", "busy", "speed", "apps"], "description": "dark: dark mode on or off. taskbar: on keeps it on the screen, off lets it hide itself. icons: those of the desktop, on or off. dock: how an app gets on the taskbar or off it. login: what opens when the PC starts; without on it lists them. wifi: on or off. busy: which apps use the processor and memory. speed: measure the internet, about 20 seconds. apps: which installed apps can open file, or without file all of them, to find one for a job." },
         "app": { "type": "string" },
         "on": { "type": "boolean" },
         "minutes": { "type": "number", "description": "For wifi off: it comes back by itself after this long. You cannot do anything while it is off." },

@@ -65,11 +65,13 @@ pub fn serve(sh: Arc<Shared>) {
         match mac::may_see().and_then(|()| Sight::open(EVERY, true)) {
             Ok(feed) => {
                 let (mut checked, bar) = (Instant::now(), mac::visible().1);
+                // The taskbar is at the bottom, and its clock and buttons change by themselves too.
+                let floor = if cfg!(windows) { bar + mac::visible().3 } else { f64::MAX };
                 loop {
                     match feed.next(EVERY) {
                         Some(Seen::Picture(p)) => {
                             let mut v = lock(&VIEW);
-                            let what = v.last.as_ref().map(|l| changed(l, &p).and_then(|at| below(bar, at.into_iter().map(|(n, b)| (n, points(b, p.w))).collect())));
+                            let what = v.last.as_ref().map(|l| changed(l, &p).and_then(|at| below(bar, at.into_iter().map(|(n, b)| (n, points(b, p.w))).filter(|(_, b)| b[1] < floor).collect())));
                             if what.as_ref().is_none_or(Option::is_some) {
                                 v.moved = Some(Instant::now());
                             }

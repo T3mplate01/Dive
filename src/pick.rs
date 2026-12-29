@@ -108,7 +108,8 @@ pub fn opened(stop: &dyn Fn() -> bool) -> Result<(), String> {
     if until(6000, stop, || ax::picker().is_some()) {
         return Ok(());
     }
-    Err(if stop() { STOPPED } else { "No file window was found. Take a screenshot, and call this again with where the app's own Import, Upload, Attach or Open button is. If you see one open, pick the file yourself with press_keys and type_text, one at a time: cmd+shift+g, cmd+a, the path, return, a screenshot, return" }.into())
+    let how = if cfg!(windows) { "alt+n, ctrl+a, the full path, return" } else { "cmd+shift+g, cmd+a, the path, return, a screenshot, return" };
+    Err(if stop() { STOPPED.into() } else { format!("No file window was found. Take a screenshot, and call this again with where the app's own Import, Upload, Attach or Open button is. If you see one open, pick the file yourself with press_keys and type_text, one at a time: {how}") })
 }
 
 #[cfg(target_os = "macos")]

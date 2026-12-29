@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 mod system;
 pub use system::{copy as duplicate, veiled};
 #[cfg(windows)]
+pub fn discard(p: &Path) -> Result<(), String> {
+    system::trash(&[p.to_path_buf()])
+}
+#[cfg(windows)]
 pub use system::pictured;
 
 const MANY: usize = 3000;

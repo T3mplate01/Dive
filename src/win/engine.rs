@@ -197,3 +197,85 @@ pub fn runs_on() -> String {
     let name = if build.parse::<u32>().is_ok_and(|b| b >= 22000) { read("ProductName").replace("Windows 10", "Windows 11") } else { read("ProductName") };
     format!("{name} {} ({build})", read("DisplayVersion"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{run, run_until};
+    use std::cell::RefCell;
+    use std::time::Duration;
+
+    fn alive(id: u32) -> bool {
+        os::processes().iter().any(|p| p.0 == id)
+    }
+
+    fn soon(ok: &dyn Fn() -> bool) -> bool {
+        (0..100).any(|_| {
+            ok() || {
+                std::thread::sleep(Duration::from_millis(20));
+                false
+            }
+        })
+    }
+
+    #[test]
+    fn starts_programs_wherever_they_are() {
+        assert!(cmd("cmd").get_program().to_string_lossy().to_lowercase().ends_with("cmd.exe") && cmd("no-such-program").get_program() == "no-such-program");
+        let mut c = cmd("cmd");
+        c.args(["/c", "echo %PATH%"]);
+        assert!(run(c, None, Duration::from_secs(5)).unwrap().contains("Microsoft\\WindowsApps"));
+    }
+
+    // Scripts of npm are read, and what they start is started itself.
+    #[test]
+    fn sees_what_a_script_starts() {
+        let d = std::env::temp_dir().join(format!("dive-npm-{}", std::process::id()));
+        fs::create_dir_all(d.join("node_modules\\x")).unwrap();
+        let (exe, js, script) = (d.join("node_modules\\x\\x.exe"), d.join("node_modules\\x\\cli.js"), d.join("x.cmd"));
+        fs::write(&exe, "").unwrap();
+        fs::write(&js, "").unwrap();
+        fs::write(&script, "@ECHO off\r\n\"%dp0%\\node_modules\\x\\x.exe\"   %*\r\n").unwrap();
+        assert_eq!(behind(&script), Some((exe, None)));
+        fs::write(d.join("node.exe"), "").unwrap();
+        fs::write(&script, "IF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\n\"%_prog%\"  \"%dp0%\\node_modules\\x\\cli.js\" %*\r\n").unwrap();
+        assert_eq!(behind(&script), Some((d.join("node.exe"), Some(js))));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn stopping_ends_all_that_the_command_started() {
+        let mut c = cmd("cmd");
+        c.args(["/c", "start /b ping -n 21 127.0.0.1 >nul & ping -n 22 127.0.0.1 >nul"]);
+        let seen = RefCell::new(Vec::new());
+        let r = run_until(c, None, Duration::from_secs(10), &|| {
+            *seen.borrow_mut() = tree(std::process::id()).into_iter().filter(|p| os::program(*p) == "ping").collect();
+            seen.borrow().len() > 1
+        });
+        assert_eq!(r.unwrap_err(), "was stopped");
+        assert!(soon(&|| seen.borrow().iter().all(|p| !alive(*p))), "{seen:?}");
+    }
+
+    #[test]
+    fn ends_only_its_own_leftovers() {
+        let noted = std::env::temp_dir().join(format!("dive-left-{}", std::process::id()));
+        // The one that starts it is gone at once.
+        let mut c = cmd("powershell");
+        c.args(["-NoProfile", "-Command", "(Start-Process ping -ArgumentList '-n 71 127.0.0.1' -WindowStyle Hidden -PassThru).Id"]);
+        let left = run(c, None, Duration::from_secs(20)).unwrap().trim().to_string();
+        let id: u32 = left.parse().unwrap();
+        fs::write(&noted, &left).unwrap();
+        assert!(!end_left(&noted, "ffmpeg ") && alive(id), "another program");
+        assert!(end_left(&noted, "ping ") && soon(&|| !alive(id)) && !end_left(&noted, "ping "));
+
+        let mut user = cmd("cmd").args(["/c", "ping -n 72 127.0.0.1 >nul"]).spawn().unwrap();
+        let of = || os::processes().into_iter().find(|p| p.1 == user.id() && p.2.to_lowercase().contains("ping")).map(|p| p.0);
+        assert!(soon(&|| of().is_some()));
+        let id = of().unwrap();
+        fs::write(&noted, id.to_string()).unwrap();
+        assert!(!end_left(&noted, "ping ") && alive(id), "somebody still uses it");
+        os::end(id);
+        user.wait().unwrap();
+        fs::remove_file(&noted).unwrap();
+        assert!(!end_left(&noted, "ping "));
+    }
+}

@@ -118,6 +118,10 @@ pub fn spelled(tool: &str, rest: &str) -> Option<Value> {
             (a["folder"], a["by"]) = (json!(folder.trim()), json!(by));
             return Some(a);
         }
+        ("desk", "dark" | "taskbar" | "icons") if ["on", "off"].contains(&r) => {
+            a["on"] = json!(r == "on");
+            return Some(a);
+        }
         ("files", "leftovers") => "app",
         ("files", _) => "folder",
         ("film", _) => "file",
@@ -161,7 +165,7 @@ pub fn pretend(tool: &str, a: &Value) -> String {
 
 // What of it throws something away.
 pub fn weighs(tool: &str, a: &Value) -> Option<(Kind, String)> {
-    (tool == "files" && does(a) == "trash").then(|| (Kind::Delete, "the Trash".into()))
+    (tool == "files" && does(a) == "trash").then(|| (Kind::Delete, format!("the {}", crate::here::BIN)))
 }
 
 // How many files go at once, when that is so many that the user has to agree to the number.
@@ -240,7 +244,7 @@ fn change(sh: &Shared, a: &Value, url: Option<&str>) -> Result<String, String> {
             let end = Instant::now() + Duration::from_millis(2500);
             while !ax::edit::asks() {
                 if sh.called_off() || Instant::now() > end {
-                    return Err("This app shows no field for a link after cmd+k. The words are selected: use its own menu".into());
+                    return Err(format!("This app shows no field for a link after {}+k. The words are selected: use its own menu", if cfg!(windows) { "ctrl" } else { "cmd" }));
                 }
                 std::thread::sleep(Duration::from_millis(30));
             }
@@ -266,7 +270,9 @@ mod tests {
         let all = mcp::tools(false);
         for t in all.as_array().unwrap().iter().filter(|t| BRIEF.iter().any(|b| t["name"] == b.0)) {
             let name = t["name"].as_str().unwrap();
-            let brief = BRIEF.iter().find(|b| b.0 == name).unwrap().1;
+            let brief = BRIEF.iter().find(|b| b.0 == name).unwrap().1.to_string();
+            #[cfg(windows)]
+            let brief = crate::say::fit(&brief);
             let has: Vec<&str> = brief.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
             for (k, v) in t["inputSchema"]["properties"].as_object().unwrap() {
                 assert!(has.contains(&k.as_str()), "{name}: {k}");

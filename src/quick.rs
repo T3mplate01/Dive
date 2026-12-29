@@ -223,8 +223,8 @@ const SITES: [(&str, &str, &str); 53] = [
     ("w3schools|w3 schools", "https://www.w3schools.com", ""),
 ];
 
-pub const BROWSERS: [&str; 15] = ["safari", "google chrome", "chrome", "comet", "firefox", "arc", "brave", "brave browser", "microsoft edge", "edge", "opera", "vivaldi", "chromium", "dia", "atlas"];
-const TERMINALS: [&str; 4] = ["terminal", "iterm2", "warp", "ghostty"];
+pub use crate::here::BROWSERS;
+use crate::here::{CALENDARS, FOLDERS, MAILERS, NOTES, TERMINALS, WRITERS};
 const THE_WEB: [&str; 5] = ["the web", "the internet", "web", "internet", "online"];
 
 type Place = &'static (&'static str, &'static str, &'static str);
@@ -337,7 +337,7 @@ fn apiece(w: &World, parts: Vec<String>) -> Option<Vec<Quick>> {
     let mut all = Vec::new();
     for p in parts {
         // Only what does not depend on what is in front, which the step before it may change.
-        let mut q = one(&w, &tidy(&p)).filter(|q| !matches!(q, Quick::Press(_) | Quick::Show(_) | Quick::Quit(_)) && !matches!(q, Quick::Tool(t, _) if !["volume", "filter", "clear_marks", "applescript", "open", "layout"].contains(t)))?;
+        let mut q = one(&w, &tidy(&p)).filter(|q| !matches!(q, Quick::Press(_) | Quick::Show(_) | Quick::Quit(_)) && !matches!(q, Quick::Tool(t, a) if !["volume", "filter", "clear_marks", "applescript", "open", "layout"].contains(t) && !(cfg!(windows) && ["close_site", "dark", "taskbar"].contains(&a["do"].as_str().unwrap_or("")))))?;
         if let Quick::Back(n) = &q
             && !all.is_empty()
         {
@@ -375,9 +375,9 @@ fn fresh(w: &World, said: &str) -> Option<Value> {
     let r = said.strip_prefix("open new ").or_else(|| first(said, &["make ", "create ", "start "]).map(|r| without(r, &["new ", "empty ", "blank "], &[]))).or_else(|| said.strip_prefix("new "))?;
     let front = w.front.as_str();
     let keys = match r {
-        "note" if front == "notes" => "cmd+n",
-        "document" | "file" if ["textedit", "pages", "microsoft word"].contains(&front) => "cmd+n",
-        "mail" | "email" | "message" if ["mail", "microsoft outlook"].contains(&front) => "cmd+n",
+        "note" if NOTES.contains(&front) => "cmd+n",
+        "document" | "file" if WRITERS.contains(&front) => "cmd+n",
+        "mail" | "email" | "message" if MAILERS.contains(&front) => "cmd+n",
         "tab" if BROWSERS.contains(&front) => "cmd+t",
         _ => return None,
     };
@@ -403,7 +403,7 @@ fn part(w: &mut World, t: &str) -> Option<Value> {
         }
         Quick::Quit(n) => step("quit_app", json!({ "app": n })),
         Quick::Folder(p) => {
-            w.front = "finder".into();
+            w.front = FOLDERS.into();
             step("open", json!({ "path": p }))
         }
         Quick::Site { url, with } | Quick::Search { url, with, .. } => {
@@ -501,6 +501,9 @@ fn tabs(w: &World, t: &str) -> Option<Quick> {
     let r = without(cut(t, "close ")?, &["all ", "both ", "of ", "the ", "my "], &[" tabs", " tab", " website", " site", " pages", " page"]).to_lowercase();
     let shows = |n: &str| w.pages.iter().find(|(_, title)| mac::words(title).iter().any(|x| x == n)).map(|(b, _)| (b.clone(), n.to_string()));
     let (browser, name) = Some(r.as_str()).filter(|n| n.len() > 3 && n.chars().all(char::is_alphanumeric)).and_then(|n| shows(n).or_else(|| shows(n.strip_suffix('s')?)))?;
+    if cfg!(windows) {
+        return Some(Quick::Tool("tabs", json!({ "do": "close_site", "app": browser, "to": name })));
+    }
     // Asked of the address, so a page that only speaks of it stays open.
     let script = format!(
         r#"set n to 0
@@ -560,7 +563,7 @@ fn deed(w: &World, t: &str) -> Option<Quick> {
     ];
     const SYNC: &[&str] = &["sync", "get mail", "get new mail", "check mail", "check for new mail", "send and receive", "send receive"];
     let said = main_words(t);
-    if ["microsoft outlook", "mail"].contains(&w.front.as_str()) && ["refresh", "refresh inbox", "refresh mail", "refresh this", "sync", "sync mail", "check mail", "check for new mail", "check for new emails", "get new mail"].contains(&said.as_str()) {
+    if MAILERS.contains(&w.front.as_str()) && ["refresh", "refresh inbox", "refresh mail", "refresh this", "sync", "sync mail", "check mail", "check for new mail", "check for new emails", "get new mail"].contains(&said.as_str()) {
         return Some(does(SYNC, ""));
     }
     let (verb, rest) = said.split_once(' ').unwrap_or((&said, ""));
@@ -588,7 +591,7 @@ fn does(all: &'static [&'static str], what: &str) -> Quick {
 // "Change haircut to ten a.m.", when the calendar shows one event of that name.
 fn moved(w: &World, t: &str) -> Option<Quick> {
     const NOT: [&str; 14] = ["it", "this", "that", "one", "ones", "event", "events", "them", "color", "view", "calendar", "name", "title", "everything"];
-    if w.front != "calendar" {
+    if !CALENDARS.contains(&w.front.as_str()) {
         return None;
     }
     let (title, to) = split_last(first(t, &["move ", "change ", "reschedule ", "shift ", "put "])?, " to ")?;
@@ -775,7 +778,7 @@ fn latest(said: &str) -> Option<(bool, &'static str)> {
 }
 
 fn newest(what: &str) -> Option<PathBuf> {
-    let (dir, shots) = if what == "screenshot" { (mac::screenshots(), true) } else { (home().join("Downloads"), false) };
+    let (dir, shots) = if what == "screenshot" { (mac::screenshots(), true) } else { (mac::expand("~/Downloads"), false) };
     newest_in(&dir, shots && dir == home().join("Desktop"))
 }
 
@@ -866,9 +869,9 @@ fn sound(said: &str, much: usize) -> Option<Value> {
         let r = r.strip_suffix(" this").unwrap_or(r);
         [" on", " for", " of", " from", " in"].iter().find_map(|p| r.strip_suffix(p)).map(String::from)
     };
-    let v = ["mac", "macbook", "mac book", "laptop", "computer"].into_iter().find_map(own).unwrap_or(v);
+    let v = ["mac", "macbook", "mac book", "laptop", "computer", crate::here::PC.to_lowercase().as_str()].into_iter().find_map(own).unwrap_or(v);
     for (word, on) in [("unmute", false), ("mute", true)] {
-        if v.strip_prefix(word).is_some_and(|r| ["", " volume", " mac", " computer"].contains(&r)) {
+        if v.strip_prefix(word).is_some_and(|r| ["", " volume", " mac", " computer"].contains(&r) || cfg!(windows) && r == " pc") {
             return Some(json!({ "mute": on }));
         }
     }
@@ -906,7 +909,7 @@ fn music(w: &World, said: &str) -> Option<&'static str> {
 
 fn keys(w: &World, said: &str) -> Option<&'static str> {
     let browses = BROWSERS.contains(&w.front.as_str());
-    let turns = browses || w.front == "finder";
+    let turns = browses || w.front == FOLDERS;
     let tabs = turns || TERMINALS.contains(&w.front.as_str());
     let (keys, here) = match said {
         "new tab" | "open new tab" => ("cmd+t", tabs),
@@ -935,7 +938,13 @@ fn keys(w: &World, said: &str) -> Option<&'static str> {
         "save" | "save file" | "save this file" | "save document" | "save this document" => ("cmd+s", !browses),
         "take screenshot" | "take screenshot of screen" => ("cmd+shift+3", true),
         "lock screen" | "lock mac" | "lock computer" => ("ctrl+cmd+q", true),
+        "lock pc" if cfg!(windows) => ("ctrl+cmd+q", true),
         _ => return None,
+    };
+    // There the plain ones belong to what runs in it.
+    let keys = match keys {
+        "cmd+t" | "cmd+w" | "cmd+n" if cfg!(windows) && TERMINALS.contains(&w.front.as_str()) => ["ctrl+shift+t", "ctrl+shift+w", "ctrl+shift+n"][["cmd+t", "cmd+w", "cmd+n"].iter().position(|k| *k == keys)?],
+        _ => keys,
     };
     here.then_some(keys)
 }
@@ -952,6 +961,7 @@ fn combo(t: &str) -> Option<String> {
             "control" | "ctrl" => Some("ctrl"),
             "option" | "alt" => Some("opt"),
             "shift" => Some("shift"),
+            "windows" | "win" if cfg!(windows) => Some("win"),
             _ => None,
         })
         .collect::<Option<_>>()?;
@@ -997,7 +1007,11 @@ fn switched(said: &str, what: &str) -> Option<bool> {
 // How the whole screen looks. Nothing in it is really changed.
 fn screen(w: &World, said: &str, much: usize) -> Option<(&'static str, Value)> {
     let system = |what: String| Some(("applescript", json!({ "script": format!("tell application \"System Events\" to tell {what}") })));
+    let desk = |what: &str, on: bool| Some(("desk", json!({ "do": what, "on": on })));
     if let Some(dark) = switched(said, "dark mode").or_else(|| switched(said, "light mode").map(|on| !on)) {
+        if cfg!(windows) {
+            return desk("dark", dark);
+        }
         return system(format!("appearance preferences to set dark mode to {dark}"));
     }
     let filter = |kind: &str| Some(("filter", json!({ "kind": kind, "amount": ([30, 50, 75][much]) })));
@@ -1009,6 +1023,8 @@ fn screen(w: &World, said: &str, much: usize) -> Option<(&'static str, Value)> {
         // In a terminal that is about its text.
         "clear screen" if TERMINALS.contains(&w.front.as_str()) => None,
         "clear screen" | "clear drawings" | "clear all drawings" | "remove drawings" | "remove all drawings" | "reset screen" | "reset colors" | "make screen normal" | "make screen normal again" | "make colors normal again" | "put screen back to normal" | "screen back to normal" => Some(("clear_marks", json!({}))),
+        "hide dock" | "hide taskbar" if cfg!(windows) => desk("taskbar", false),
+        "show dock" | "show taskbar" | "unhide taskbar" | "bring back taskbar" | "bring taskbar back" if cfg!(windows) => desk("taskbar", true),
         "hide dock" => system("dock preferences to set autohide to true".into()),
         "show dock" | "unhide dock" | "bring back dock" | "bring dock back" => system("dock preferences to set autohide to false".into()),
         _ => {
@@ -1277,6 +1293,9 @@ fn folder(w: &World, name: &str) -> Option<PathBuf> {
         None => (name, false),
     };
     let known = match n {
+        "trash" | "bin" | "trash can" | "recycle bin" if cfg!(windows) => return Some("shell:RecycleBinFolder".into()),
+        "applications" | "apps" if said && cfg!(windows) => return Some("shell:AppsFolder".into()),
+        "videos" if cfg!(windows) => "Videos",
         "downloads" | "download" => "Downloads",
         "documents" => "Documents",
         "pictures" => "Pictures",
@@ -1292,7 +1311,7 @@ fn folder(w: &World, name: &str) -> Option<PathBuf> {
             return hits.next().filter(|_| hits.next().is_none()).cloned();
         }
     };
-    Some(home().join(known))
+    Some(if cfg!(windows) { mac::expand(&format!("~/{known}")) } else { home().join(known) })
 }
 
 fn search(w: &World, t: &str) -> Option<Quick> {

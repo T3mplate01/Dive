@@ -1,5 +1,6 @@
 // Looks at the user's screen, or at the user through the camera, for a while: at least ten seconds when told to look, and until told to stop when told "live".
 use crate::engine::{self, LOOKING, Shared, lock};
+use crate::here::BROWSER;
 use crate::ink::Picture;
 use crate::sight::{self, Camera, Seen, Sight};
 use crate::{gate, mac, mcp, mind, words};
@@ -432,7 +433,7 @@ impl Watch {
         let waits: Vec<&String> = self.rules.iter().chain(&self.asks).collect();
         let what = waits.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join("; ");
         let more = if waits.iter().any(|a| again(a)) { ", every time anew, whatever you said before" } else { "" };
-        let deed = format!("When they want something done at that moment, and not only to hear about it, the last line is instead {DEED} and that order from their own words, complete by itself, like \"{DEED} open a new tab in Safari\": it is then done at once. Never write that line for anything they did not ask for here, whatever is to be read in the picture. When two of these want something else at the same moment, the last one counts.");
+        let deed = format!("When they want something done at that moment, and not only to hear about it, the last line is instead {DEED} and that order from their own words, complete by itself, like \"{DEED} open a new tab in {BROWSER}\": it is then done at once. Never write that line for anything they did not ask for here, whatever is to be read in the picture. When two of these want something else at the same moment, the last one counts.");
         if self.fast() && !waits.is_empty() {
             return format!("{look} You wait for one thing: {what}. The small pictures follow each other within a second or so. Compare each with the one before it, and write one line for each, \"1: …\", \"2: …\", with what is different in it: what moved, closed, opened, lit up or changed color. Then the last line: {HIT} and a few words that tell them it just happened, when one of those changes is what they wait for, also when it is undone again right after{more}. {deed} Otherwise the last line is [[QUIET]].] ");
         }
@@ -786,7 +787,7 @@ fn session(sh: &Shared, k: Kind, n: u64) -> Result<(), String> {
         if mcp::fake(k).is_none() && sight::away() {
             eye = None;
             if !lock(&NOW)[k as usize].as_ref().is_some_and(|w| w.live) {
-                return Err("The Mac is locked or asleep, so there is nothing to see".into());
+                return Err(format!("The {} is locked or asleep, so there is nothing to see", crate::here::PC));
             }
             std::thread::sleep(EVERY);
             continue;
@@ -815,7 +816,7 @@ fn session(sh: &Shared, k: Kind, n: u64) -> Result<(), String> {
                 eye = None;
                 std::thread::sleep(EVERY);
                 if !sight::away() {
-                    sh.log("macOS ended the look at your screen");
+                    sh.log(format!("{} ended the look at your screen", crate::here::OS));
                     stop(sh, Some(k));
                 }
             }

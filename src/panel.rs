@@ -12,6 +12,13 @@ pub fn view<'a>() -> WebViewBuilder<'a> {
     WebViewBuilder::new()
 }
 
+// For Dive's own pages, whose words are those of a Mac already.
+pub fn own<'a>(page: String) -> WebViewBuilder<'a> {
+    view().with_html(page)
+}
+
+pub fn keys(_: &WebView, _browses: bool) {}
+
 // The pages draw their own shadows; the system's trails behind what moves, and goes around every letter.
 pub fn bare(w: WindowBuilder) -> WindowBuilder {
     w.with_has_shadow(false)
