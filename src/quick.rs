@@ -1843,6 +1843,20 @@ mod tests {
         World { own: own.to_lowercase(), host: host.map(String::from), ..super::world() }
     }
 
+    // The same order on this computer: other apps do it, and in another way.
+    #[cfg(target_os = "macos")]
+    fn here(t: &str) -> String {
+        t.into()
+    }
+
+    #[cfg(windows)]
+    fn here(t: &str) -> String {
+        const DARK: &str = r#"applescript {"script":"tell application \"System Events\" to tell appearance preferences to set dark mode to "#;
+        let t = t.replace(&format!("{DARK}true\"}}"), r#"desk {"do":"dark","on":true}"#).replace(&format!("{DARK}false\"}}"), r#"desk {"do":"dark","on":false}"#);
+        let t = t.replace(r#"applescript {"script":"tell application \"System Events\" to tell dock preferences to set autohide to true"}"#, r#"desk {"do":"taskbar","on":false}"#);
+        [("Notes", "Notepad"), ("notes", "notepad"), ("finder", "file explorer"), ("terminal", "windows terminal"), ("calendar", "outlook")].iter().fold(t, |t, (a, b)| t.replace(a, b))
+    }
+
     #[test]
     fn finds_the_newest_file() {
         for (said, want) in [("open last download", Some((false, "download"))), ("show me latest screenshot", Some((false, "screenshot"))), ("copy screenshot i just took", Some((true, "screenshot"))), ("open file i just downloaded", Some((false, "download"))), ("open screenshot", None), ("open download", None), ("open last tab", None), ("copy last message", None)] {
@@ -1917,7 +1931,7 @@ mod tests {
         ] {
             assert_eq!(told(&w, said), want, "{said}");
         }
-        assert_eq!(told(&World { front: "notes".into(), ..world(None, "") }, "Make a new note and put the window on the left"), "press_keys cmd+n > window left");
+        assert_eq!(told(&World { front: here("notes"), ..world(None, "") }, "Make a new note and put the window on the left"), "press_keys cmd+n > window left");
         for said in [
             "Open Notes, make a new note and write buy milk", "Put hello in the subject", "Type hello and press enter", "Open Outlook and go to inbox", "Open Discord and tell Leah I'm late", "Open Discord and Skydive", "Click friends and then do what it says", "Delete this and open Notes", "Don't open Discord and Spotify", "Open Discord but not Spotify",
             "Open Discord and close it again", "Close Discord and the door", "Open Spotify and play something nice", "Open Discord and click the first one",
@@ -1928,11 +1942,12 @@ mod tests {
 
     #[test]
     fn what_was_done_while_they_talked_is_not_done_again() {
-        let w = world(None, "");
-        let plan = |said: &str| super::plan(&w, said).unwrap();
+        let mut w = world(None, "");
+        w.apps.iter_mut().for_each(|a| a.0 = here(&a.0));
+        let plan = |said: &str| super::plan(&w, &here(said)).unwrap();
         let tools = |p: Option<Vec<Value>>| p.map(|p| p.iter().map(|s| s["tool"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(" "));
         let note = "Open Notes, make a new note and put the window on the left";
-        let app = |n: &str| (Quick::App(n.into()), String::new());
+        let app = |n: &str| (Quick::App(here(n)), String::new());
         let empty = (named_so("New note | Add a note"), format!("Clicked \"New Note\"{EMPTY}"));
         assert_eq!(tools(left(plan(note), &[])).as_deref(), Some("open press_keys window"));
         assert_eq!(tools(left(plan(note), &[app("notes")])).as_deref(), Some("press_keys window"));
@@ -1995,6 +2010,7 @@ mod tests {
             Quick::Press(s) => format!("press {}{}{}{}", s.name, s.kind.map_or(String::new(), |k| format!(" {k:?}")), if s.right { " right" } else { "" }, if s.clicks > 1 { " twice" } else { "" }),
             Quick::Show(s) => format!("show {}{}", s.name, if s.strict { " strict" } else { "" }),
             Quick::Tool("applescript", a) if a["script"].as_str().unwrap().contains("No tab of ") => format!("tabs {}", a["script"].as_str().unwrap().split_once("No tab of ").unwrap().1.split('"').next().unwrap()),
+            Quick::Tool("tabs", a) if a["do"] == "close_site" => format!("tabs {}", a["to"].as_str().unwrap()),
             Quick::Tool(name, args) => format!("{name} {args}"),
             Quick::Event { title, to } => format!("event {title} = {to}"),
             Quick::Plan(p) => p.iter().map(|s| format!("{} {}", s["tool"].as_str().unwrap_or(""), s["args"].as_object().unwrap().values().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>().join(" > "),
@@ -2098,7 +2114,8 @@ mod tests {
 
     #[test]
     fn opens_what_is_clear_and_leaves_the_rest() {
-        let w = world(None, "Use outlook for email. and when i say: open comment, open \"Comet\"");
+        let mut w = world(None, "Use outlook for email. and when i say: open comment, open \"Comet\"");
+        w.apps.iter_mut().for_each(|a| a.0 = here(&a.0));
         for (said, want) in [
             ("Open Discord.", "app discord"),
             ("Hey Dive, please launch Google Chrome", "app google chrome"),
@@ -2129,7 +2146,7 @@ mod tests {
             ("Go to YouTube and search for cats", "youtube: cats"),
             ("Open YouTube in Safari and search for cats", "site youtube.com in safari + the web: cats"),
             ("Go to YouTube and open Notes", "site youtube.com + app notes"),
-            ("Open Notes and turn on dark mode", r#"app notes + applescript {"script":"tell application \"System Events\" to tell appearance preferences to set dark mode to true"}"#),
+            ("Open Discord and turn on dark mode", r#"app discord + applescript {"script":"tell application \"System Events\" to tell appearance preferences to set dark mode to true"}"#),
             ("Turn the volume up and invert the colors", r#"volume {"by":10} + filter {"kind":"invert"}"#),
             ("Open Notes and then open Discord", "app notes + app discord"),
             ("Click Downloads.", "press downloads"),
@@ -2155,7 +2172,7 @@ mod tests {
             ("Where's downloads on my screen?", "show downloads"),
             ("Show me the export button", "show export"),
         ] {
-            assert_eq!(told(&w, said), want, "{said}");
+            assert_eq!(told(&w, &here(said)), here(want), "{said}");
         }
         for said in [
             "open the door", "start a timer for five minutes", "what is Discord", "Open my email", "Open the comments", "Open cat", "Search for it", "Search for my report", "Search for the email from Leah", "Search for cats and open the first one", "Look up who won the game",
@@ -2185,7 +2202,7 @@ mod tests {
             ("calendar", "Change haircut to 10 a.m.", "haircut"), ("calendar", "Move the dentist to Monday at 3 pm", "dentist"), ("calendar", "Change it to ten a.m.", "AI"), ("calendar", "Move the dentist to three", "AI"), ("notes", "Change haircut to ten a.m.", "AI"), ("calendar", "Change the color to red", "AI"),
             ("comet", "Don't pause the video", "AI"), ("comet", "No, don't like the video", "AI"), ("comet", "Pause the video and open Notes", "AI"),
         ] {
-            assert_eq!(named(&at(front), said), want, "{front}: {said}");
+            assert_eq!(named(&at(&here(front)), said), want, "{front}: {said}");
         }
         assert_eq!(named(&World { asked: true, ..at("comet") }, "Pause."), "AI");
         assert_eq!(["No, close a new tab and go to YouTube.", "Do whatever, close this tab.", "Turn up the sound for my, MacBook", "Well, turn the volume down on this Mac"].map(|t| told(&at("comet"), t)), [
@@ -2306,7 +2323,7 @@ mod tests {
             ("comet", "Close this tab", r#"press_keys {"keys":"cmd+w"}"#),
             ("google chrome", "Go back", r#"press_keys {"keys":"cmd+["}"#),
             ("finder", "Go forward", r#"press_keys {"keys":"cmd+]"}"#),
-            ("terminal", "New tab", r#"press_keys {"keys":"cmd+t"}"#),
+            ("terminal", "New tab", if cfg!(windows) { r#"press_keys {"keys":"ctrl+shift+t"}"# } else { r#"press_keys {"keys":"cmd+t"}"# }),
             ("terminal", "Go back", "AI"),
             ("microsoft outlook", "Open a new tab", "AI"),
             ("microsoft outlook", "Go back", "AI"),
@@ -2327,7 +2344,7 @@ mod tests {
             ("safari", "Pause", "press pause"),
             ("safari", "Pause the video", "press pause"),
         ] {
-            assert_eq!(told(&in_app(front), said), want, "{front}: {said}");
+            assert_eq!(told(&in_app(&here(front)), said), want, "{front}: {said}");
         }
         for said in [
             "Don't scroll down", "Keep scrolling down", "Scroll down until you see the price", "Scroll down and click the first link", "Turn it up", "Turn up the heat", "Turn the brightness up", "Set the volume to 300", "Set a volume limit of 30", "Mute the microphone",
@@ -2362,7 +2379,7 @@ mod tests {
             ("Remove the word sale", r#"remove {"things":[{"find":"sale"}]}"#.into()),
             ("Make the word sale disappear", r#"remove {"things":[{"find":"sale"}]}"#.into()),
         ] {
-            assert_eq!(told(&world(None, ""), said), want, "{said}");
+            assert_eq!(told(&world(None, ""), said), here(&want), "{said}");
         }
         let hello = told(&world(None, ""), "Write Hello & welcome on my screen");
         assert!(hello.starts_with("draw ") && hello.contains(">Hello &amp; welcome<"), "{hello}");

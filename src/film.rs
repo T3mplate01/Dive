@@ -490,8 +490,11 @@ mod tests {
         assert_eq!(measure(&hold.0.join("s.jpg")), Ok((300.0, 300.0)));
         go(json!({ "file": one, "kb": 30 }));
         assert!(fs::metadata(d.join("a smaller.jpg")).unwrap().len() <= 30_000);
-        go(json!({ "folder": d, "match": "a.png, b.png", "to": "heic" }));
-        assert!(d.join("HEIC/a.heic").exists() && d.join("HEIC/b.heic").exists() && measure(&one) == Ok((800.0, 600.0)));
+        // Windows only writes HEIC with an extension that not every PC has.
+        match act(&json!({ "do": "picture", "folder": d, "match": "a.png, b.png", "to": "heic" })) {
+            Err(e) if cfg!(windows) && e.contains("HEVC") => {}
+            r => assert!(r.is_ok() && d.join("HEIC/a.heic").exists() && d.join("HEIC/b.heic").exists() && measure(&one) == Ok((800.0, 600.0)), "{r:?}"),
+        }
         go(json!({ "file": one, "to": "jpg", "description": "A dragon", "artist": "Leah" }));
         // sips writes them, but does not read them back.
         let inside = String::from_utf8_lossy(&fs::read(d.join("a described.jpg")).unwrap()).to_string();
