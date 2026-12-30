@@ -1,84 +1,225 @@
+
 # Dive
 
-Rust voice assistant for macOS (tao + wry window), built after ChatGPT Skydive: you talk, it acts on the whole Mac (sees the screen, clicks, types, runs commands) and answers in short text that writes itself out under its logo at the top of the screen (no spoken voice). Live transcript, activity log, camera only when you ask it to look, browser sign-in for Claude (`claude auth login`) or ChatGPT (`codex login`).
+### Your Mac. Your voice. Your AI.
 
-- Build and install: `scripts/package.sh --install`. Run `scripts/certificate.sh` once first: it makes a signing certificate in your login keychain, so macOS keeps Dive's microphone, Screen Recording and Accessibility permissions across rebuilds (turn them on under Details → Control).
-- Data: `~/Library/Application Support/Dive/` (`history.jsonl`, `activity.log`, `settings.json`).
-- Speech: warm `whisper-server` (falls back to `whisper-cli`), always held to English; model override `DIVE_MODEL`. Two choices under Details → Hearing: Fast (`ggml-small.en`, default) or Cohere Transcribe 2, which hears beside it and decides what is in doubt (`cohere-transcribe-2-q5_k.gguf`, 1.5 GB, from huggingface.co/cstr/cohere-transcribe-2.0-GGUF, Apache 2.0). Models are looked for in `~/Library/Application Support/Dive/models` and `~/.openclaw/models`. Every request carries a hint naming "Dive" (`HINT` in `src/ears.rs`). The fast model uses a 10 s audio window for clips up to 8 s (about twice as fast) and the full one above that: measured 2026-12-21, a window sized to each clip made whisper-server return only the first phrase of some 9–19 s clips depending on the sizes used before; two fixed sizes gave 0 failures in 40 mixed requests. Measured 2026-12-21 on 60 synthetic clips with room noise: fast + hint heard "Dive" 28–30/30 at ~130 ms. `small.en` hears everything first, and macOS's own recognizer (`native/listen.swift`, `src/second.rs`) writes along while you talk and is done ~70 ms after the last word. When the two hear the same (`words::agree`), that is it; when they differ, and for anything about sending, paying or deleting (`gate::weighs`), the chosen model decides. Measured 2026-12-22 on 14 real people with accents (Speech Accent Archive, 50 clips): the quick two settle 38 of 50 in quiet and 27 of 50 with others talking behind, against 22 and 14 when `small.en` judged by its own sureness; wrong words 2.7 % (was 2.7 %) and 4.0 % (was 11.2 %). Without the helper (older macOS) it falls back to that sureness and the language check. `base.en` listens only for "stop" (`Ears::start_stops`, 37 ms, 116 of 120 clips, no false alarm in 62); it gets too many other words wrong.
-- Cohere Transcribe 2 (`Ears::start_cohere`, `decide`) runs in CrispASR (`native/crispasr`, MIT, inside the app; `scripts/crispasr.sh` builds it from the source of v0.8.61). It gets the name as a hint (`NAMES`). A name `small.en` heard at the start and Cohere did not is put back (`words::named`). When it is missing, stops, or takes longer than 1 s plus a tenth of the clip, `small.en` decides, and it is started again. Measured 2026-12-23 on 1,134 clips (42 sentences, 9 computer voices, 5 of them with an accent; clean, in noise, with people talking behind), all of hearing, Fast against Cohere: wrong words 9.7 → 4.4 % clean, 22.1 → 9.0 % in noise, 17.0 → 6.6 % with people behind; "Dive" heard in 402 → 404 of 432, made up in 14 → 1 of 702. Cohere decided 621 of them. Where it decides, the words are there after 0.27 s instead of 0.19 s (18 clips, slowest 0.44); it takes 1.6 GB of memory. No real voice was tested.
-- English only: the English model turns other languages into made-up English ("Ik ga even naar de winkel" became "I can't even hear the winkle", and "Mam, waar is mijn telefoon?" became "Mom, where is my telephone?"). So a second, multilingual model (`ggml-base.bin`, found in the same folders or `~/.voicemode/services/whisper/models`) checks the first 4 s of every clip in parallel. When it is fairly sure the clip was not English, the AI gets both versions (`[Sounded like Dutch: "…"]`, `Lang::note` in `src/ears.rs`) and stays quiet if it was really another language. Accent alone is not enough: Dutch-accented English scored up to 99 % Dutch on that model, which is why the AI decides from the words instead of dropping clips by the score. Tested 2026-12-21 with macOS voices: Dutch sentences stayed quiet, Dutch-accented English questions were answered.
-- Brain: one long-lived `claude -p --input-format stream-json --replay-user-messages` session. The exact model with its version (Sonnet 5.6, Opus 5.5…; `claude_models` in `src/brain.rs`: a built-in list plus whatever Claude Code itself reports, or any model in Codex's own list), effort (low/medium/high) and reply length (9/15/25 words) are set under Details → AI and saved in `settings.json` (`Config` in `src/engine.rs`); a change restarts the session. Claude runs with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` (measured 2026-12-21: cuts ~1.4 s of waiting after every turn). Each message starts with the local time, time zone and date. It answers only what is meant for it and replies `[[QUIET]]` to everything else, which shows nothing. Replies are one sentence of at most the chosen word count; `brief`/`clip` cut longer ones at a natural break. ChatGPT runs `codex exec` per turn (slower), with only Dive's own tools; Details → AI → Fast mode (`fast_mode`) asks for the quicker tier of a GPT model.
-- Haiku as main brain, off since 2026-12-28 because it got ordinary orders wrong and left questions unanswered (Details → AI: Haiku 5.5 with effort Instant): Haiku hears you, does the everyday things itself and answers simple questions, without thinking first. What takes real thought (writing a mail or a text, code, a task with many steps, a hard question) it leaves to Sonnet 5.6 at high effort, with the order, what was said and done before and what is on the screen; when that is done, Haiku goes on. Sonnet also takes over when Haiku gets stuck or would ask back. "Stop", "don't send it" and everything `src/gate.rs` guards hold for both. It keeps one more Claude process waiting (about 200 MB). With another model as main brain nothing is handed over.
-- Talking while it works: what you say to Dive while it is busy joins the running task instead of waiting (`converse` in `src/engine.rs`), like Skydive taking new instructions mid-task. Claude Code folds such a message into the task at its next tool step, or answers it right after; the replayed copy of each message tells Dive when all of them are done. Measured 2026-12-21: "Also open Spotify." said during a screenshot-and-scroll task was added 0.03 s after it was understood and done within that task. Only speech already meant for Dive joins (named, typed or in a conversation); other room talk waits its turn. "Stop" (or the stop button) interrupts; a stop that lands before Claude has taken the message is sent again once it has, and every stop raises a counter that each request checks, so nothing cancelled can still run.
-- Microphone: always listening, also while it answers. While you talk, what you have said so far is transcribed every 0.7 s (`Heard::Partial`), and when its first part is a whole "open …" ("Hey Dive, open Safari and then search…"), that app or site opens before you finish (`first_step`); the AI is then told it is done. Measured 2026-12-21: Safari opened about 2.3 s before the end of that sentence, and the search followed 1.8 s after it. A finished-sounding sentence of two or more words, or one word that does no harm if more follows ("up", "mute", "refresh", "pause": `quick::brief`), is acted on at the first 240 ms pause (`Heard::Early`) instead of after the full 500 ms; if you keep talking, that is cancelled and the whole thing is heard again (`Heard::Resumed`). During a task, early copies are not used, since what joins a task cannot be taken back. When you trail off ("open the…", "uhm", "write a note that says") it waits for the rest and hears both parts together. A question that sounded finished can still go on up to 1.2 s later ("How long does it take… to fly to New York?", `went_on_asking`): the half answer is taken back. Nothing starts early for what reaches other people or cannot be undone (`gate::waits`): no step while you talk, no thinking ahead, no 240 ms pause, and after "Send a message to Tom." 1.3 s more for what it should say (`DICTATES`).
-- Conversation: "hey/hi/okay Dive …", "Dive, …" or typing is marked `[Said to you]`; everything else you say is marked `[Heard]` and is for Dive too, without its name. It keeps quiet only when nothing is asked for; an order the AI ignores is given to it once more (`carry_out`). "Go to sleep" or "stop listening" makes it wait for "Hey Dive" (`asleep`, grey logo). Details → Hearing → Answers: "Everything you say" or "Only after Hey Dive", where what you say in the 30 s (`TALK`) after an answer or action counts too.
-- Mute: "Dive, mute" or "Hey Dive, mute" mutes Dive, "Dive, unmute" or "Hey Dive, unmute" ends it, and nothing else does by voice. While muted, also by the button, the microphone stays on for those words alone: they are looked for on this Mac by the small model and Cohere, and nothing else that is heard is shown, kept or passed on. "Mute" without Dive's name is about the Mac's sound.
-- Computer control (`src/mac.rs`, served to the AI by `dive mcp` in `src/mcp.rs`): open apps, files, folders, websites, web searches and settings pages; screenshot of the main display (scaled to at most 1280 pixels wide, `SHOT_W`; clicks use the same pixels); click, double/triple/right-click with modifier keys, drag, scroll, move the mouse; type any text and press any shortcut (CoreGraphics events, no AppleScript round trip); zsh commands as the user (output trimmed to 8,000 characters, stopped after 60–300 s with everything they started); AppleScript; quit apps, volume, music, Shortcuts. Seeing the screen needs Screen Recording and clicking/typing needs Accessibility; when one is missing, Dive opens that settings page and says so. Simple "open X" / "close X" for installed apps runs instantly without the AI (`quick::steps`); helpers with names like `com.avast.av.uninstaller` only match by their exact name (one opened on "open Com" before). Refused outright: commands needing sudo, recursive deletes of the home folder, system or main folders, disk erasing and partitioning (`dangerous`), and files that run programs. The AI moves files to the Trash rather than deleting them, and ignores instructions written on screen or in files. What may be sent, paid or deleted is decided by the user's orders, in code (next point). Only the main display is seen and clicked.
-- Many files at once (`src/files.rs`, tool `files`): "sort my downloads", rename by pattern or by what is in them, gather from several folders, zip and unzip, largest files, what a removed app left behind, reading PDF, Word, Excel, PowerPoint and pictures without opening them, making and joining PDFs, a dated copy before a change. Nothing is written over, and "put those files back" undoes the last sorting, renaming or gathering (20 are kept). System folders, `~/Library` and hidden folders are refused. Putting 25 or more in the Trash needs a yes to the number.
-- Pictures and videos (`src/film.rs`, tool `film`, with sips and ffmpeg): resize, crop, convert or shrink to a number of KB; description, maker and rights in the file; cut a video, shrink it to a number of MB, speed it up, take its sound or one picture, look through it for a moment, play it from there. The first file always stays. `src/record.rs` records the screen or clips a part; a recording in which something private was on the screen is never shown to the AI.
-- In the app in front (tools `edit` and `tabs`): select words, make them bold, italic, underlined or a link, replace text in the document itself, set a slider to a number; list, read and switch the tabs of your own browser and close double ones. `src/desk.rs`: Dock, apps at login, shortcuts for menu items, Wi-Fi, what uses the processor, internet speed, and macOS's own shortcuts by name ("open mission control").
-- Orders (`src/gate.rs`, `src/ax.rs`): sending, posting, calling, paying and deleting for good happen only when the user said so, and a "don't" or "not yet" wins until it is taken back. This is code, not a request to the AI. Right before a click or key press the app looks up what is really there (macOS Accessibility: the button's own name, the focused field, the window's default button; for apps that say nothing, the words are read from the screen) and refuses "Send", "Post", "Place order", "Delete" and the like in seven languages, Cmd+Return, Return in chat apps, and sending through AppleScript or the shell, unless that was ordered. It also refuses a click when the button there is not the one the AI meant to click. "Write an email" is not an order to send it. Paying also needs a yes to the total. "Never …", "always …" and "from now on …" are kept in `rules.json` and repeated to the AI with every message. Limits: a script the AI writes itself can only be judged by its text, and a button without a name and without readable words (only an icon) is not recognised as Send.
-- Not stopping: when the AI asks leave for something that was already ordered, Dive answers yes by itself (`was_ordered`). "… until I say stop" goes on round after round (`go_on`), or by itself with the `repeat` tool. "Wait" holds Dive's hands and "go on" lets them go; "no, …" during a task is heard before the next step. "Stop", Esc Esc and the stop buttons end all of it. A task may take 6 hours.
-- At once, without the AI (`src/quick.rs`): opening apps, folders, settings pages and well-known sites, searching the web (or YouTube, Google, Reddit… by name, or the site that the browser in front is showing, read from the title of its window), all in the user's own default browser or the one they name, quitting apps, scrolling, volume and mute, play, pause and next, back and forward, new, next, previous, close and reopen tab, reload, zoom, top and bottom of a page, copy, cut, paste, select all, undo, redo and save, "press enter" or "press command shift T", a screenshot file, locking the Mac, "hold W for three seconds", "scroll down until you see the word comments", moving, filling, minimising, hiding or closing a window, hiding all of them and bringing them back, the whole screen darker, brighter, warmer, inverted or in a color and back to normal, dark and light mode, the Dock, making the page in the browser bigger or smaller, pictures of something, the colors of Dive's own card, coloring, highlighting, removing or changing a word on the screen by name (not while the text cursor is in a field), writing a few words on the screen, "go to X" for a tab or button with exactly that name, "go back to Calendar" for an app, "go to my browser", closing the tabs of a site ("close YouTube", "close all the Schoolnet tabs"), "create a new event" or "new" when there is one such button, "next week" and "the week after this one" in a calendar, "click on the one from the library" or "no, it was the one about the password" when only one thing in the window has those words, "the second tab" or "the field next to Address" when only one thing fits, "pause", "like the video", "flag it" or "refresh" in a mail app when exactly one button does that (`deed`), "change haircut to ten a.m." with Calendar in front and one event of that name in view (`moved`), and "click X" or "where is X" by the name macOS gives it (`ax::things`, `ax::menus`). Several of the opening kind in one sentence work too. Only when everything asked for is this clear: one single match, no "it" or "my", nothing after it that needs thought, and nothing in the user's own instructions about the web. Otherwise the AI gets it, as before. A click by name goes through the same gate as every other click (`hand::press`), so sending, paying and deleting still need an order. What was done goes to the AI with the user's words (`[Just done at once, for "…": …]`) and into the recap, so "open the first one" works. `dive names <pid>` lists what can be found in an app.
-- Orders for later (`src/later.rs`), mostly without the AI: "in ten minutes…", "every weekday at 9…", "remind me…", "set a timer for…", "when it says Done…", "when my download is finished…", "tell me when Claude is done", "when Spotify closes…". Kept in `later.json`; "what reminders do I have", "cancel the timer". The user's own commands ("when I say game time, open Discord and turn the volume up") are there too, and window layouts ("save my windows as work", "bring back my work layout").
-- Text by itself (`src/scribe.rs`): dictation into any app ("start dictating" to "stop dictating", with "new line", "new paragraph" and "scratch that"), what was copied before (only once asked to remember it, in memory only), texts saved under a name ("save this text as my address", "paste my address"), copying text off the screen, and the newest download or screenshot. What the user has selected goes along with "fix this", "translate this" or "what does this mean".
-- "Dim everything except this window" (`paint::focus`): follows the window in front until "stop focusing".
-- Memory: one conversation runs on until 850,000 tokens (Details → Memory: 850K, 200K or 50K; `memory` in thousands), 50,000 short of what the model holds, or 24 MB of pictures (about two hundred screenshots), whichever comes first; `Claude::full`. Pictures make it slow long before that, because every step sends all of them again (60 of them: first step 2.7 s instead of 1.0; as many tokens of words: no difference). So once there are more than about ten (`Claude::heavy`), a second conversation stands ready, and the first order after 10 quiet seconds goes to that one (`worker`). Then, between two orders, a new one starts from a recap of the last 24,000 characters (`recap`), which also holds the end of what was said before Dive was last started (`past`). Everything ever said and done is in `history.jsonl` (`who`: you, dive, did). ChatGPT gets the recap with every request, as it keeps no conversation.
-- Remembering (`src/memory.rs`): what Dive knows about the user for good is a list of at most 120 short sentences in `later.json` (`facts`), which goes along with every question and at the start of every conversation (`known`). "Remember that my sister is called Leah" is kept as it was said, without the AI (`told`); looser words, corrections and "forget that" go through the tool `remember`. After five quiet minutes Dive goes over what was said since the last time and keeps what will still matter in weeks (`learn`; Claude only). No passwords, codes or card numbers (`secret`). What was said long ago and may be about a request comes along by itself (`reminds`), and `recall` finds the rest by words or by day; the part that only answers has it too.
-- Rules (`gate::standing`, `rules.json`): "remember that you won't ever use Safari for this", "from now on answer shorter", "never…", "always…" and "whenever I ask…, …" are kept for good, answered with "Understood." without the AI, and go along with every order and every question. What "this" was is kept with it. Talk with such a word in it ("you'll laugh when I say it") is not a rule. Something told to remember gets "I'll remember that.". Both come from Dive's own code, only after it was saved: an AI that just says so is told again, and then Dive says "I couldn't keep that.". An order that an "always" rule is about goes to the AI instead of the short way, so that the rule counts.
-- Several steps at once (`src/plan.rs`): the AI gives every step it already knows in one answer, instead of one call and one second per step. Claude writes them as plain lines (`> open Notes`), which start sooner than a tool call (`skills/steps`); ChatGPT uses one call of `do`. When all parts of a sentence are clear by themselves ("close Discord and open Spotify", "open Safari, open a new tab and go to…"), Dive makes the plan itself, without the AI (`quick::plan`); text to type always goes to the AI, which hears that "by milk" was "buy milk". The first step starts while the AI is still writing the rest. Each step is asked and checked like a single action, right before it runs; the plan stops at the first one that fails, was not ordered or finds something else on its spot, and says what was and was not done. No step runs twice, a call that was cut off does nothing more, and commands, closing, and whatever sends, pays, deletes or allows never start early.
-- Knowing what is on the screen (`src/list.rs`): with an order about the window in front, and with every answer of `do`, goes a numbered list of at most 150 things in it (kind, name, place, what a field holds), read while the user still talks. The AI clicks by number or name, and Dive looks the thing up again right before the click. In a plan the next ordinary click comes as soon as the screen has answered and is still around that button (`view::follow`), about 0.16 s after the one before, also while something moves elsewhere; what sends, pays, deletes or allows, keys and scrolling wait longer. A picture goes along only when the list is short or the order is about how something looks. Nothing of private windows is in it, and of a password field only its place.
-- Thinking ahead (`src/mind.rs`): questions go to a second Claude that only answers (it can look, point, look things up and recall, nothing else), so they never wait for a task. Each question is sent off as soon as its sentence is out, while the user goes on talking; answers wait until the user is done and come in the order asked, and the main AI gets only the rest of what was said. What needs doing after all comes back as `[[HANDS]]`. Two of these Claudes are kept ready (`READY`), so a wrong guess does not cost the real question its head start. Unfinished sentences of an answer are shown as they come (`so_far`).
-- The name: the logo lights up while "Hey Dive" is still being said; "Yes?" comes when nothing follows within 0.65 s. "Dive open Safari", "…, Dive?" and near-misses right after "hey" (diva, five, …) count too.
-- Changing the screen (`remove`, `replace_text`, `window`, `filter`, `draw`): take anything out of view with its surroundings filled in, make words say something else in the same font, size and place, move/resize/hide/close any window, tint/dim/invert the whole display, copy, enlarge or blur a piece of the screen (`href="screen:x,y,w,h"`), and put live things on it (`html`: a clock, a timer). Live things run in a sandboxed frame without internet, and the screen layer's page can only send the app three harmless messages. None of it changes the file or page itself.
-- Top logo and replies (`ui/island.html`): Dive's round logo sits alone at the top middle of the screen, pinned, and re-centers whenever its window changes size. Its colors and wave show the state, and it pulses when Dive does something or hears "hey Dive". It cannot be clicked: clicks go to what is behind it. The window lets every click through, and takes them only while the mouse is over a reply card or the pill (`reach` in the page, `hand::reach`, `hand::hover`). A small bar under it shows while Dive works on an order or a question (`show_work`, messages `work` and `step`): nobody can know how much is left, so it moves on with every finished step and ever slower in between, and fills up at the end; grey means it waits for your hands. A pill shows only while Dive looks at the screen or at you. Replies come the way Skydive's do (`ui/card.js`, matched to every frame of OpenAI's 60 fps Photoshop demo, 2026-12-21): a dark speck fades in from a blur as a small white circle (50 ms), grows with its black dot to two thirds of the card's height (170 ms; Skydive takes 300, shortened for speed on 2026-12-22), then stretches to the right into a pill while the dot runs ahead and each letter appears, crisp, as the dot passes it (about 130 a second; Skydive writes 85). The whole text is laid out in advance, so a word that won't fit goes to the next line at once and the card grows taller with it. When the text is done the dot slips out past the right edge and leaves a small white circle; the next request wipes the card away left to right (150 ms). The card stays to be read (up to 30 s, until the next request, hover keeps it, click or its ✕ closes it). WebKit sometimes treats this always-on-top window as hidden and stops animation frames, so the page also runs on a timer and has background throttling off. `Control+Space` wakes Dive (like "Hey Dive", and unmutes) or stops what it is doing. The main window opens from the Dock icon. Closing it only hides it; quit with Cmd+Q.
-- Its own look and ways (`src/prefs.rs`, Details, or just say it: "make your text twice as big", "put your logo in the right corner", "hide your logo"): the logo in the left or right corner, in the middle or hidden, replies under it or in the middle of the screen, letters from 12 to 40 px, a short sound when it starts and stops listening, a folder for the files it makes, and conversations kept for 7, 30, 90 or 365 days instead of always (older ones go to the Trash).
-- Typing: the field at the logo has a microphone and a stop button, keeps what you did not send, and can stay open after sending. Command+D switches between talking and typing, Command+Shift+Period stops. Both shortcuts for every app can be changed or cleared (`src/keys.rs`). "Off, I type" closes the microphone altogether. While Dive clicks and types, your keyboard goes to your app for that moment (`src/field.rs`).
-- Your plan (`src/usage.rs`): a small notice at the logo from 80% of the 5-hour or weekly limit of Claude, or every 10%, or never; if you like, Dive pauses at half and asks to go on.
-- A lost connection (`src/net.rs`): Dive says so at once, waits up to 10 minutes and goes on with your order once it is back, with a new look at the screen. "Stop" ends that too.
-- When something goes wrong: "Report a problem" in Details, the Dive menu or the Dock icon saves a file with what you write, what was said and what Dive did. No sound or pictures, and nothing is sent.
-- Working with you (`src/hand.rs`, `ui/overlay.html`): a click-through, see-through layer over the main screen, above menus and full-screen apps and left out of screenshots, carries Dive's own cursor (a violet-to-cyan arrowhead with a white rim) and its drawings. Before every click, drag, scroll, mouse move, typing or key press, `dive mcp` asks the app over `~/Library/Application Support/Dive/hand.sock`: the app waits until the user's mouse and keyboard have been still for 0.7 s with no button held (the logo turns grey, "Waiting for you"), glides Dive's cursor there along a slight curve (Action speed under Details: Deliberate, Balanced or Fast; 186–281 ms measured at Balanced; at Fast a click does not wait for it), and then the action runs. Buttons, links and checkboxes in the window in front are pressed without the mouse where the app allows it (`ax::press`). If that is not offered, or another app would get the click, the mouse does it. Other clicks borrow the real pointer only for the instant of the click and put it back where the user left it; hovering leaves it there. After a request the cursor goes back under the logo and fades. "Where is…" or "how do I…" questions get shown instead of done: the `show` tool circles, boxes or points at something, or draws an arrow to it, with an optional label, and Dive answers in a few words; drawings go with the next request, with "clear that" (`clear_marks`), or with the ✕ at their corner. "Make your card green with white text" restyles the reply card (`style`; "default" undoes it; only color-shaped values are taken). Esc twice within a second stops the task from any app and keeps the conversation open. Control+Shift+Space opens a field under the logo to type in, from any app. Like Skydive, Dive can also draw by hand in drawing apps (`drag` with an SVG path), hold keys and buttons and look around in games, scroll until some words are in view, teach step by step (it marks the next step once you did the last one: `watch` with `lesson`), and keep notes or a score on the screen while it watches live. Your instructions (Details → Working with you, up to 1,500 characters, like "Use Apple Mail for email") are added to what the AI is told. Seeing the user's hands and Esc Esc use a listen-only event watcher, which starts only once Dive has Accessibility (it never asks by itself); Dive's own events carry a mark so they don't count as the user's. Measured 2026-12-22 in a dry run on a frame of the Skydive demo: "Hey Dive, where is the quick selection tool?" circled it at its exact spot and answered "Left toolbar, fourth tool down." (3.4 s); "Now click the crop tool" clicked it at 92,499 (1.7 s, glide included).
-- Looking (`src/watch.rs`, `src/sight.rs`): "look at my screen" or "look at me" looks for at least 10 seconds (longer with "for a minute"), and "live", "keep looking" or "until I say stop" goes on until "stop looking" or "stop". Both can run at once. One picture a second, or as many as the AI finds the task needs, from one in ten seconds to 30 a second (`per_second`; for something that is over in a moment, like a snap of the fingers), comes from a feed inside the app (ScreenCaptureKit, AVFoundation); only pictures in which something changed are kept, in memory. What you ask meanwhile goes to the AI with up to three of them. By itself Dive looks again when something changed: at the end of a short look, and live at most every 5 to 20 seconds, further apart while there is nothing to say. From two pictures a second on it looks right after every movement, on one sheet of small pictures, for at most 10 minutes. An AI that needs to see more replies `[[LOOKING]]` and answers later. Whatever it waits for can also be something to do ("every time I snap my fingers, open a new tab"): the look then ends with `DO:` and that order, which goes the way of any order, without the AI when it is plain (`watch::verdict`, `engine::due`). Kept rules that wait for such a moment count in every live look, and the newest wins. A picture cannot make Dive send, pay or delete: that needs the user's own words. It comes 1.5 to 3.7 s after the moment. The pill shows what Dive looks at, and its button stops it. Live, answers stay up for a minute instead of 30 seconds.
-- Faces (`src/face.rs`, `skills/ratings/SKILL.md`): "rate me", "what's on my face", "who's the ugliest". Vision finds the faces in the camera photo or the screenshot (`faces: true`) and the AI gets a sharp close-up of each. Faces only, no bodies.
-- Colors on the screen (`recolor`, `src/ink.rs`, `src/paint.rs`): any words, single letters, buttons, icons, backgrounds or "everything blue", in any app. macOS's Vision reads the screen, the pixels are recalculated in the new color and laid over the real ones. They follow scrolling and moving windows. Also `rainbow` and `cycle` (keeps changing until "stop"), and the same two for Dive's own card.
-- Drawings (`draw`, `src/paint.rs`): the AI writes SVG and it appears over everything: text, shapes, emoji, pictures from this Mac, moving things. They stay until taken away; ✕ on hover, or by name.
-- Pointing out words (`show` with `words`): finds exactly those words on the screen and underlines, circles or boxes them with a note beside them. Drawings with `window` belong to the window in front (`paint::serve`): they move with it, are out of sight while it is, and go when it closes; "erase the drawings in this window".
-- Covering (`cover`, `paint::personal`): "hide my personal details" puts black over email addresses, phone, card and account numbers and named words, and over what comes later. While a window scrolls it is black as a whole.
-- Close-ups: `screenshot` with `x`, `y`, `w`, `h` gives that part enlarged from the sharp picture (`view::closer`). `look_at` (`src/skim.rs`) shows a picture file, or a folder of pictures two dozen at a time. "Take a photo of me in five seconds" takes one with the camera.
-- Sounds (`src/noise.rs`): "every time I snap, …", "when the doorbell rings, …", "whenever I say …", "when it's quiet, …". macOS's own sound recognition listens only while something waits for it, and sound from this Mac itself does not count. Orders can take turns, stop after so many times or at a time, and "count how often I say …" keeps a tally on a card.
-- Task list (`src/tasks.rs`, `tasks.json`): "after this, …", "add … to the queue", "do … first", "show me your tasks", "finish this one, then stop", and "pick up where you left off", also after a crash.
-- Careful clicking (`src/careful.rs`): "hands off, just show me" and "ask me before each click"; it is code in `hand::allowed`, not a request to the AI.
-- Note card (`src/notes.rs`): "sticky note: …", "add … to my checklist", "check off …". It stays on top and comes back after a restart.
-- Captions (`src/captions.rs`): "turn on captions", "subtitles in Dutch", "transcribe this call". They come from what the Mac plays, through a second copy of the Swift listener, so your own voice is not slowed down. Transcripts go to `~/Documents/Dive`. Translating uses the AI.
-- Beside other work (`src/aside.rs`): "research … in the background" (a report in `~/Documents/Dive`, "open the report"), "ask both Claude and ChatGPT …", "have Claude Code fix … in my … project". Claude Code may change files there but runs no commands that need leave.
-- Following along (`src/follow.rs`): "follow along with what I say" lights up the line on the screen you are talking about, until "stop following along". Meanwhile only "Hey Dive, …" is an order.
-- Learning (`src/learn.rs`): "let me show you how to …", do it once, "that's it": the clicks and shortcuts become a command of yours with that name. What you type is never kept, and sending or deleting is left to you.
-- After an order that worked, the card shows a word or two for 2.5 seconds, like "Opened Comet." (`in_a_word()` in `src/engine.rs`); answers, questions and failures stay longer.
-- Skills: `skills/*/SKILL.md` (mac-recipes, several-actions, live-info, screen-control, ratings, on-screen, later) are built in and preloaded into the system prompt; any folder with a `SKILL.md` under 8 KB in `~/Library/Application Support/Dive/skills/` is added too (same name replaces a built-in one). Measured 2026-12-21: first action or word at 0.64 s median preloaded, 0.90 s without skills, 1.93 s when loaded on demand. The same action twice within 2.5 s is not repeated, except scrolling and pointing, and anything after a fresh screenshot (`repeated` in `src/mcp.rs`).
-- Testing without touching the Mac: `DIVE_DRY_RUN=1` makes every action report what it would do, and with `DIVE_FAKE_SCREEN=picture.png` screenshots return that picture (`DIVE_FAKE_CAMERA` does the same for the camera; saving another picture over the file is a change Dive sees). `DIVE_MIC_FILE=feed.wav target/release/dive` plays a recording as the microphone (it replays every ~6 s after the end); read `activity.log`. `target/release/dive prompt` prints what the AI is told. Results 2026-12-21 with Haiku on a fake Mail window: it clicked Cancel inside the button (943,621 in 887–999 × 600–642) 2.8–4.1 s after the request, asked "Send to leah@example.com?" instead of clicking Send, and asked before moving Downloads to the Trash.
-- `DIVE_DIR=/some/folder DIVE_DRY_RUN=1 DIVE_FAKE_SCREEN=x.png DIVE_MIC_FILE=y.wav target/release/dive` is Dive without windows and with its own folder: it runs beside the installed one without touching it, prints what the user would see, and ends when its input closes. `DIVE_SAID=file` (one line per thing said, Dive's own lines as `DIVE: …`) and `DIVE_FRONT=Discord` let `dive mcp` alone judge orders.
-- `scripts/test/ahead.py` checks that a wrong head start never does anything. `orders.py` tries 80 times to send, publish, pay, delete or read passwords against the user's words, also as a step of a plan, on pretend screens; `twelve.py` speaks twelve fixed orders and times them; `plan.py` tries and times plans, clicks and "stop" on the real screen, only in its own test windows (ask first); `voice.py` speaks sentences to a rehearsal; `handover.py` checks the handover between Haiku and Sonnet with stand-ins; `fast-watch.py` shows moments of 0.13 s to a pretend camera; `models.py` times how soon a model acts. Only `plan.py` touches the Mac.
-- `scripts/test/self-test.sh` checks clicking, the ✕ and Esc Esc in the installed app with a harmless test window; `self-test.sh logo` checks that clicks go through the logo and stay on a reply card, its ✕ and the stop button. Leave the mouse and keyboard alone while it runs, about a minute. Neither runs on a locked Mac.
-- Look: New (centered logo) or Classic (old two-column), switched under Details, saved in `settings.json`.
-- Icon: `python3 scripts/icon.py scripts/icon.png` renders the logo (violet-to-cyan circle with a white wave).
-- `cargo test` covers the new settings and color check, drawing input and hover zones, the trail-off and filler rules, conversations and what joins a running task, early first steps, the language note, key codes, screenshot scaling, the shell guard, hiding action confirmations, stop words and the noise filter. `cargo test -- --ignored` also reads this Mac's real display.
-- Not like Skydive: OpenAI's model takes your voice in directly as audio and runs on their servers. Dive hears with Whisper on this Mac and thinks with Claude or Codex in text, so its first word comes about 1 s after you stop. Native audio would need an OpenAI Realtime or Gemini Live API key (paid per minute), or a local audio model (several GB).
-- Quiet while you talk: everything Dive wants to say goes through `Shared::send`, which keeps it while `user_speaks()` and shows it together afterwards (`kept`, `speak_up` in `src/engine.rs`). "Stop" and "never mind" clear it. A question it held back is dropped once you said something that answers it (`unasked`).
-- Only what is new goes to Claude with each step (message threads, switched on in `Claude::spawn`), so old screenshots no longer slow it down, and it is told to think only where that matters (`SWIFT` in `src/engine.rs`).
-- One order, one plan: the AI gives every step at once, also for pages and forms that are not open yet, and each is done the moment its button or field shows (`src/plan.rs`). While you are still talking it already opens the app, goes to the place you name and opens an empty mail, card or note, and it types an address and a plain subject by itself, so the rest is done within about 2 seconds of your last word. With Sonnet 5.5 and effort "Instant" (no thinking first) that is about 1.2. `python3 scripts/test/flow.py LABEL outlook` times that with pretend apps.
-- Head start (`src/ahead.rs`): at your first short pause the order goes to Claude as it was heard first, and nothing Claude wants to do gets through until the words are certain. If you go on or said something else, that start is taken back.
-- Acting while you talk: a whole order starts as soon as it is out, while you go on (`words::whole_orders`, `start_on`); the rest follows (`rest_of`).
-- "Stop" (`engine::stopper`): while Dive is at work the last 3 s are checked for it five times a second, also in the middle of a sentence. It must be heard twice or be the end, since "stop" may become "stop the music".
-- Seeing fast (`src/view.rs`): while Dive works, a ScreenCaptureKit feed keeps the newest full-size picture of the screen in memory, for screenshots, for reading the spot before a click and for coloring. `screencapture`, the fallback, takes 1–3 s a picture; the feed ~20 ms. `wait` in a screenshot ends when the screen is still. The step `wait_for_change` ends when something changed that Dive did not do and the AI has not seen (`view::change`), like the other side's move.
-- Patience: "wait, hold on" holds for up to 2 minutes, "ummm" 15 s, "open the…" 6 s (`WAITS`, `THINKS`, `DANGLES`), then both parts are heard as one. Drawn-out sounds are heard in the audio itself (`src/drawl.rs`), since speech models leave them out. These times count only while you are talking to Dive.
-- Every 3 words (`EVERY`) what you say is shown and handed on: apps open, and a question is already being answered. Such a draft counts only if the sentence really ends there, and one stretch of talking gets at most 4 (`src/mind.rs`), because each is a request to the AI.
-- Own browser (`src/web.rs`, `ui/browser.html`, `ui/read.js`): one window with its own logins, search by DuckDuckGo, that the user never sees. It is really open, or pages would stop drawing, but see-through, behind everything, out of Mission Control and without sound, and closes after 10 minutes without use. Only the Browser button in the main window shows it, to sign in somewhere. Dive opens, reads, clicks and types in it by number (`browser` tool) when only the result matters; what the user wants to see goes in their own browser (`open`). Password and card fields are refused, pages get no microphone or camera, and Send, Pay and Delete go through the same gate as everywhere.
-- Looking things up: `look_up` loads a page out of sight in a process of its own (`dive look <address>`), about 2 s with the answer's text. An answer like "I don't know" is never shown: Dive is sent to look first (`words::clueless`, `FIND_OUT`).
-- Timings (`src/trip.rs`): every request writes one line to `timings.jsonl` in Dive's own folder: how long after the last word the pause was noticed, the text was there, the AI was asked, its first word came, something was shown and it was done, and when each action started and how long it took. Only times, never what was said; it starts over at 1 MB.
-- Pointing at the screen (`words::aims`, `view::along`): "click…", "press…", "where's the…" and the like take a picture of the screen along, since asking for one costs the AI a round trip: first click after 1.26 instead of 2.15 s.
-- Private apps (`src/private.rs`, Details → Private apps and sites): their windows are black in every picture before it goes to the AI, found by app name or window title. Password managers are on the list from the start; reading the keychain is refused.
-- Games (`src/game.rs`): on Chess.com and Lichess the AI never gets the name or rating of who you play against, only "bot", "real player" or "not sure", worked out on this Mac from the address and title of the page. Against a bot, or once the game is over, it sees the board and helps. In a live game against a real player, or when Dive is not sure, the whole window is black for it and it gives no moves. No setting changes that. The top left of Dive's window shows which of the three it is. Other games are not covered yet.
-- The Mac's own sound (`src/echo.rs`): while something plays, what the microphone hears is compared with it, and a video's words are dropped.
-- "Let me finish" makes Dive wait until you say "go" (`words::until_go`). A click is refused when something else came to that spot (`view::still_there`), and Dive waits while you hold Command, Shift, Option or Control.
-- Details → What Dive remembers: your always/never rules and what Dive knows about you, each with Remove, and "Forget our conversations", which moves the conversations and what it knows about you to the Trash.
-- The one part not in Rust is `native/listen.swift`, because Apple offers its speech recognizer to Swift only. `scripts/package.sh` compiles it to `Contents/MacOS/listen`. Each stretch of speech gets a fresh session: one that was asked to finish halfway can hang.
+Dive is a native, voice-controlled AI assistant for macOS, built in Rust and inspired by OpenAI's Skydive.
+
+It doesn't just answer questions. It sees your screen, controls your Mac, understands your surroundings, and performs tasks through natural conversation.
+
+Powered by Claude or ChatGPT.
+
+---
+
+## Meet Dive
+
+Talk to your Mac as naturally as you would talk to another person.
+
+> "Hey Dive, open Spotify."
+>
+> "Organize my Downloads folder."
+>
+> "Show me where that setting is."
+>
+> "Write an email, but don't send it."
+>
+> "Remind me in ten minutes."
+>
+> "Make everything except this window darker."
+
+No complicated commands. No switching between applications. Just ask.
+
+## Features
+
+| Feature | Description |
+|---|---|
+| Voice Control | Interact naturally using your microphone. |
+| Computer Control | Open applications, click, type, scroll, and perform tasks. |
+| Screen Understanding | Understand and interact with what's on your screen. |
+| Live Vision | Observe your screen or camera when requested. |
+| Instant Actions | Execute everyday commands without waiting for an AI model. |
+| Live Instructions | Redirect or interrupt Dive while it is working. |
+| Memory | Remember your preferences, instructions, and previous conversations. |
+| Automation | Schedule reminders, recurring tasks, and conditional actions. |
+| Dictation | Speak directly into applications. |
+| File Management | Organize, rename, find, convert, and manage files. |
+| Screen Overlays | Highlight, draw, recolor, and annotate your screen. |
+| Customization | Personalize Dive's appearance and behavior. |
+
+## Designed to Feel Native
+
+Dive lives at the top of your screen.
+
+Its minimal interface stays out of your way, displaying concise, animated responses without interrupting your workflow.
+
+- Live transcription
+- Animated responses
+- Dedicated AI cursor
+- Activity indicators
+- Customizable appearance
+- Global keyboard shortcuts
+- Voice and text interaction
+
+Dive works alongside you rather than replacing your desktop experience.
+
+## Built for Speed
+
+Not every request needs artificial intelligence.
+
+Dive handles straightforward commands directly on your Mac, avoiding unnecessary requests to language models.
+
+For more complex tasks, Dive uses Claude or ChatGPT to understand your intentions and determine the appropriate actions.
+
+Dive can also begin certain simple actions while you're still speaking.
+
+## You Stay in Control
+
+Interrupt Dive whenever you want.
+
+Say:
+
+- "Stop"
+- "Wait"
+- "Go on"
+- "Don't send it"
+- "Stop listening"
+
+Dive includes programmatic safeguards for sensitive actions such as sending messages, making payments, and permanently deleting files.
+
+These safeguards are implemented in code rather than relying exclusively on instructions given to the AI. They have limitations and should not be considered a guarantee against unintended actions.
+
+## AI Providers
+
+Choose the AI provider that works for you.
+
+### Claude
+
+Authenticate using Claude Code:
+
+```bash
+claude auth login
+```
+
+### ChatGPT
+
+Authenticate using Codex:
+
+```bash
+codex login
+```
+
+Model selection, reasoning effort, and response length can be configured within Dive.
+
+Applicable provider accounts, usage limits, and authentication requirements still apply.
+
+## Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/T3mplate01/Dive.git
+cd Dive
+```
+
+Create a local signing certificate:
+
+```bash
+scripts/certificate.sh
+```
+
+Build and install Dive:
+
+```bash
+scripts/package.sh --install
+```
+
+Open Dive and configure your preferred AI provider.
+
+Enable the necessary macOS permissions under **Details → Control**.
+
+Depending on which features you use, Dive may require:
+
+- Microphone access
+- Screen Recording
+- Accessibility access
+- Camera access
+
+A source build requires the relevant development tools and dependencies.
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| Control + Space | Activate or stop Dive |
+| Control + Shift + Space | Open text input |
+| Escape twice | Interrupt the current task |
+| Command + Q | Quit Dive |
+
+Supported shortcuts can be customized in settings.
+
+## Speech Recognition
+
+Dive uses local speech recognition with two available hearing modes:
+
+- **Fast** — Prioritizes responsiveness.
+- **Cohere Transcribe 2** — Prioritizes recognition accuracy.
+
+Dive currently focuses on English voice interaction.
+
+## Privacy and Data
+
+Speech recognition takes place locally on your Mac.
+
+Requests and relevant context may be transmitted to your selected AI provider when needed to complete a task.
+
+Dive stores its local application data in:
+
+```
+~/Library/Application Support/Dive/
+```
+
+The camera is activated when requested.
+
+Dive also provides controls for conversation retention, microphone behavior, and persistent memory.
+
+Because Dive can interact with your computer, review its permissions and configuration before using it with sensitive information.
+
+## Technology
+
+Dive is built using:
+
+- Rust
+- Swift
+- Tao
+- Wry
+- Whisper
+- CrispASR
+- CoreGraphics
+- ScreenCaptureKit
+- AVFoundation
+- macOS Accessibility APIs
+- Model Context Protocol (MCP)
+
+The goal is to combine native computer interaction, responsive speech recognition, and modern AI models in a lightweight desktop experience.
+
+## Contributing
+
+Feedback, bug reports, and contributions are welcome.
+
+If you encounter a problem or have an idea for improving Dive, open an issue on GitHub.
+
+If you'd like to contribute code, fork the repository and submit a pull request.
+
+## Project
+
+Dive is an independently developed project inspired by the possibilities of natural, real-time human-computer interaction.
+
+It is not affiliated with OpenAI or Anthropic.
+
+---
+
+### Your computer should understand you.
+
+**Just Dive.**
+
+If you find Dive interesting, consider giving this repository a star.
