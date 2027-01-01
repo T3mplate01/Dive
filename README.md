@@ -1,45 +1,49 @@
 <div align="center">
-  <img src="scripts/icon.png" width="100" alt="">
+  <img src="scripts/icon.png" width="96" alt="">
   <h1>Dive</h1>
-  <strong>Your Mac. Your voice. Your AI.</strong>
-  <p>Open your work apps, find a button or sort a folder. Start with a typed command, without an account or a microphone.</p>
-  <p><a href="#try-dive">Try Dive</a> · <a href="https://github.com/T3mplate01/Dive/releases">Releases</a> · <a href="https://github.com/T3mplate01/Dive/issues/new/choose">Feedback</a></p>
-  <img src="docs/media/local.png" alt="Dive in Local mode" width="760">
+  <p><strong>A voice and text assistant for your Mac.</strong></p>
+  <p>Open your work apps, find a button or sort a folder. Start with a typed command in English or Dutch.</p>
+  <p><a href="#install-on-macos"><strong>Install on macOS</strong></a> · <a href="docs/PRIVACY.md">Setup and privacy</a> · <a href="https://github.com/T3mplate01/Dive/issues/new/choose">Feedback</a></p>
 </div>
 
-## Try Dive
+## Install on macOS
 
-**Developer preview for macOS.** A notarized public installer is still pending. [GitHub Releases](https://github.com/T3mplate01/Dive/releases) is the place to check for downloads. You can also [build a preview DMG](CONTRIBUTING.md#build-a-local-preview) with Rust and the macOS 26 SDK.
+**Apple silicon developer preview.** The app targets macOS 14 or later. First launch on older versions of macOS still needs testing.
 
-1. Open Dive. New profiles start in **Local** mode. Existing profiles keep their settings.
-2. Type **Open Calculator** or **Hoe laat is het?** Both work without a cloud model.
-3. In **Details**, set the apps in your work session. Try **Start my work session** or **Start mijn werksessie**.
-4. To try voice, choose English or Nederlands, then click **Speak once**. On-device speech availability varies by Mac and language.
+1. Sign in to GitHub and open the [macOS builds for main](https://github.com/T3mplate01/Dive/actions/workflows/macos.yml?query=branch%3Amain+is%3Asuccess). Open the latest successful run and download **Dive-macOS-Preview-arm64** under **Artifacts**.
+2. Unzip the download, open the DMG and drag **Dive** to **Applications**.
+3. Open Dive and type **Open Calculator** or **Hoe laat is het?** Local mode works without an account or microphone.
 
-[First-run guide](docs/media/setup.png) · [Local mode](docs/media/local.png) · [Settings screenshot](docs/media/settings.png) · [Compatibility and privacy](docs/PRIVACY.md)
+The preview is ad-hoc signed. If Gatekeeper blocks it, the artifact has expired or you need an Intel build, [build Dive locally](CONTRIBUTING.md#build-a-local-preview). Check [GitHub Releases](https://github.com/T3mplate01/Dive/releases) for a notarized installer.
 
-## Two ways to use Dive
+<div align="center">
+  <img src="docs/media/local.png" width="760" alt="Dive in Local mode with examples of commands you can type">
+  <p><sub><a href="docs/media/setup.png">First launch</a> · <a href="docs/media/settings.png">Settings</a></sub></p>
+</div>
+
+## Choose how Dive works
 
 | | Local | Assistant |
 | --- | --- | --- |
 | Best for | Single commands, app routines and reversible file moves | Multi-step tasks, dictation, reminders and screen assistance |
-| Voice | One short request in English or Dutch | Continuous English input with optional wake phrase |
+| Voice | One short request in English or Dutch, where supported | Continuous English input with an optional wake phrase |
 | AI | Optional Apple Intelligence text answers on supported Macs | Claude Code or Codex with your own account |
-| Context | No Claude or ChatGPT workers. Chat stays in the window. | Prompts, past conversations, files and screen or camera images may reach the provider. |
+| Context | Chat stays in the window | Prompts, past conversations, files and screen or camera images may reach the provider |
 
-Switch in **Details → Mode**, then quit and reopen Dive. Assistant needs a provider CLI and sign-in. Continuous voice also needs FFmpeg, whisper.cpp and a speech model. See [setup details](docs/PRIVACY.md).
+New profiles start in **Local**. To switch, choose **Details → Mode**, then quit and reopen Dive. Assistant mode needs a provider CLI and sign-in. See [setup and privacy](docs/PRIVACY.md) for voice dependencies and permission details.
 
-## Keep control
+## Try a command
 
-- **Stop** interrupts a running request. Press **⌘ ⇧ .** in Dive or **Esc twice** in its main window. Completed actions may still need reversing.
-- **Sort a folder** moves loose files into subfolders by kind. Check the selected folder before confirming. **Undo file move** uses Dive’s last recorded batch of moves.
-- **Microphone → Off** closes Assistant input. **Mute** still listens for an unmute request.
-- Dive asks for a separate yes before a detected send, payment, permanent deletion or permission approval. Detection has limits. Review the recipient, amount and affected files yourself.
+| Command | What it does |
+| --- | --- |
+| **Start my work session** | Opens the apps you chose in **Details** |
+| **Where is the Share button?** | Points to a named control in the front window with Accessibility access |
+| **Sort a folder** | Moves loose files into subfolders by kind. **Undo file move** uses the most recent recorded batch |
 
-## Feedback and license
+Use **Stop**, **⌘ ⇧ .** or **Esc twice** in the main window to interrupt a request. In Assistant mode, **Microphone → Off** closes input. **Mute** still listens for an unmute request. Review recipients, amounts and affected files before confirming a sensitive action.
 
-[Report a bug or suggest an improvement](https://github.com/T3mplate01/Dive/issues/new/choose) · [Report a security issue](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+## Project links
 
-© 2026–2027 T3mplate01. Dive is free to build and use under the [Dive Free Use License](LICENSE). Redistribution, rebranding and reuse of Dive code or assets in other products require permission. Third-party components retain their own licenses.
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Dive Free Use License](LICENSE)
 
-Dive is an independent Rust and Swift project. It is unaffiliated with Apple, Anthropic and OpenAI.
+Dive is an independent Rust and Swift project. It is unaffiliated with Apple, Anthropic and OpenAI. © 2026–2027 T3mplate01.

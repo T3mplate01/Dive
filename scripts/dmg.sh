@@ -11,7 +11,11 @@ case "$mode" in
     xcrun --find notarytool >/dev/null
     suffix=""
     ;;
-  --preview) export DIVE_SIGN_ID=-; suffix="-preview" ;;
+  --preview)
+    export DIVE_SIGN_ID=-
+    export DIVE_COHERE=${DIVE_COHERE:-0}
+    suffix="-preview"
+    ;;
   *) echo "Use --preview or --release" >&2; exit 2 ;;
 esac
 zsh scripts/package.sh

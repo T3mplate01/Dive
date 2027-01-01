@@ -8,3 +8,5 @@
 6. Enable private security reporting, select GitHub Pages from main /docs, and set repository topics to `macos`, `ai-assistant`, `voice-control`, `rust` and `computer-use`. Verify public links before inviting testers.
 
 The app can check GitHub for a newer version. Installation remains manual. Never put signing secrets in a pull request workflow.
+
+The macOS workflow publishes an ad-hoc signed Apple silicon DMG and checksum under **Artifacts** on successful `main` runs. The preview omits Cohere. The notarized release procedure above is required for a public installer.

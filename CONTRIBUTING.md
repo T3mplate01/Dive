@@ -4,17 +4,22 @@ Start with a [bug report or idea](https://github.com/T3mplate01/Dive/issues/new/
 
 ## Build a local preview
 
-Use a Mac with a recent stable Rust toolchain, the macOS 26 SDK or newer, Swift 6.2 or newer and FFmpeg for the media tests. The main executable targets macOS 14. The secondary SpeechAnalyzer helper targets macOS 26.
+Use a Mac with a recent stable Rust toolchain, Git and the macOS 26 SDK (Swift 6.2 or newer). `xcrun --show-sdk-version` shows the installed SDK. Install the latest compatible Xcode or Command Line Tools if needed.
 
 ```sh
-git clone --branch launch-preview https://github.com/T3mplate01/Dive.git
+git clone --depth 1 https://github.com/T3mplate01/Dive.git
 cd Dive
-DIVE_COHERE=0 zsh scripts/dmg.sh --preview
+DIVE_COHERE=0 zsh scripts/package.sh
+open dist/Dive.app
 ```
 
-Open the DMG in `dist/` or run the built `dist/Dive.app`. A preview is ad-hoc signed. Use your own trusted build for testing. Do not distribute preview images as official releases. Optional Cohere support requires CMake and a network connection to build the pinned CrispASR source. Omit `DIVE_COHERE=0` to include it.
+This builds and opens an ad-hoc signed app in `dist/`. To install it, drag **Dive.app** into **Applications**. Quit any open copy of Dive first. The main app targets macOS 14. The secondary Apple speech helper requires macOS 26.
+
+To build a DMG and checksum, run `zsh scripts/dmg.sh --preview` in the same checkout. Preview DMGs skip the optional Cohere runtime by default. To include it in a preview, set `DIVE_COHERE=1`. This requires CMake and network access to build pinned CrispASR source. See the [release checklist](docs/RELEASING.md) for signing and notarization.
 
 ## Test without using your desktop
+
+Install FFmpeg if you plan to run the media tests.
 
 ```sh
 (

@@ -33,11 +33,19 @@ jobs:
       - name: Test Rust
         run: cargo test --locked
       - name: Build and verify preview image without the optional Cohere runtime
-        env:
-          DIVE_COHERE: "0"
         run: |
           zsh scripts/dmg.sh --preview
           codesign --verify --deep --strict dist/Dive.app
           plutil -lint dist/Dive.app/Contents/Info.plist
           cd dist
           shasum -a 256 -c *.dmg.sha256
+      - name: Upload the Apple silicon preview from main
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dive-macOS-Preview-arm64
+          path: |
+            dist/Dive-*-arm64-preview.dmg
+            dist/Dive-*-arm64-preview.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dive — Your Mac. Your voice. Your AI.</title>
+<title>Dive for Mac</title>
 <meta name="description" content="A voice and text assistant for macOS. Start locally with English or Dutch commands, then connect Claude or ChatGPT if you need more.">
 <style>
 :root{color-scheme:dark;--paper:#f6f7ff;--muted:#b3b8cc;--aqua:#8bece4;--line:#ffffff22;--night:#090b13}
@@ -55,26 +55,27 @@ footer{padding-bottom:42px}
 <div><p class="kicker">macOS &nbsp; / &nbsp; Developer preview</p>
 <h1>Your Mac.<br>Your voice.<span>Your AI.</span></h1>
 <p class="intro">Open your work apps in one go, find a button or sort a folder. Start with a typed command and keep the microphone off.</p>
-<div class="actions"><a class="primary" href="#setup">Try Dive on Mac</a><a href="https://github.com/T3mplate01/Dive/releases">Releases ↗</a></div></div>
+<div class="actions"><a class="primary" href="#setup">Install on macOS</a><a href="https://github.com/T3mplate01/Dive">View on GitHub ↗</a></div></div>
 <figure>
-<img class="preview" src="media/local.png" width="1100" height="760" alt="Dive in Local mode">
+<img class="preview" src="media/local.png" width="1100" height="760" alt="Dive in Local mode with examples of commands you can type">
+<figcaption><a href="media/setup.png">First launch</a> · <a href="media/settings.png">Settings</a></figcaption>
 </figure>
 </div>
 <section id="commands">
-<p class="kicker">Everyday commands</p><h2>Start with something small.</h2>
+<h2>Try a command.</h2>
 <div class="columns">
-<article><em>01 / Routine</em><h3>“Start my work session.”</h3><p>Choose up to six apps in Details. A single phrase opens the group without a cloud model.</p></article>
-<article><em>02 / Screen help</em><h3>“Where is the Share button?”</h3><p>Give Dive Accessibility access to point out a named control in your active window. You make the click.</p></article>
-<article><em>03 / Nederlands</em><h3>“Hoe laat is het?”</h3><p>Try Dutch by typing, or choose Nederlands and use Speak once if your Mac supports on-device recognition.</p></article>
+<article><em>App routines</em><h3>“Start my work session.”</h3><p>Choose up to six apps in Details. A single phrase opens the group without a cloud model.</p></article>
+<article><em>Screen help</em><h3>“Where is the Share button?”</h3><p>Give Dive Accessibility access to point out a named control in your active window. You make the click.</p></article>
+<article><em>Nederlands</em><h3>“Hoe laat is het?”</h3><p>Try Dutch by typing, or choose Nederlands and use Speak once if your Mac supports on-device recognition.</p></article>
 </div></section>
 <section class="faq" id="setup">
-<div><p class="kicker">Getting started</p><h2>Before you install.</h2></div>
+<h2>Install on macOS.</h2>
 <div>
-<details open><summary>Where can I get Dive?</summary><p>The preview is available to <a href="https://github.com/T3mplate01/Dive/blob/launch-preview/CONTRIBUTING.md">build from source</a>. A notarized public installer is pending. Check <a href="https://github.com/T3mplate01/Dive/releases">GitHub Releases</a> for downloads.</p></details>
+<details open><summary>Download the Apple silicon preview</summary><p>Sign in to GitHub and open the <a href="https://github.com/T3mplate01/Dive/actions/workflows/macos.yml?query=branch%3Amain+is%3Asuccess">latest successful macOS build</a>. Download <strong>Dive-macOS-Preview-arm64</strong> under Artifacts. Unzip it, open the disk image and drag Dive into Applications.</p><p>If Gatekeeper blocks the ad-hoc signed preview or you need an Intel build, <a href="https://github.com/T3mplate01/Dive/blob/main/CONTRIBUTING.md#build-a-local-preview">build it locally</a>. Check <a href="https://github.com/T3mplate01/Dive/releases">GitHub Releases</a> for a notarized installer.</p></details>
 <details><summary>What stays on my Mac?</summary><p>New profiles start in Local mode. You can type without an account or use on-device speech. Assistant mode can share prompts, screen images, files and previous context with Claude or ChatGPT. <a href="PRIVACY.md">Read the privacy guide</a>.</p></details>
 <details><summary>How do I stop or undo an action?</summary><p>Use Stop or press ⌘ ⇧ . in Dive. After sorting, choose Undo file move to restore the most recent batch. Some actions, including sending a message, cannot be undone.</p></details>
 <details><summary>How can I give feedback?</summary><p>Tell us what you tried and what happened. Use sample data and remove personal information before <a href="https://github.com/T3mplate01/Dive/issues/new/choose">opening an issue</a>.</p></details>
 </div></section>
 </main>
-<footer><span>© 2026–2027 T3mplate01</span><div class="links"><a href="media/setup.png">First launch</a><a href="media/settings.png">Settings</a><a href="https://github.com/T3mplate01/Dive/blob/launch-preview/LICENSE">License</a></div></footer>
+<footer><span>© 2026–2027 T3mplate01</span><div class="links"><a href="media/setup.png">First launch</a><a href="media/settings.png">Settings</a><a href="https://github.com/T3mplate01/Dive/blob/main/LICENSE">License</a></div></footer>
 </body></html>
