@@ -1,0 +1,17 @@
+name: Feedback or idea
+description: Share a first-run experience or a task you want Dive to handle.
+title: "[Feedback] "
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What did you want to get done?
+      description: Use an example without personal information.
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: What worked, where did you get stuck, and what would help?
+    validations:
+      required: true

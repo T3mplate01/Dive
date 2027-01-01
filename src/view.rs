@@ -64,6 +64,7 @@ pub fn serve(sh: Arc<Shared>) {
         }
         match mac::may_see().and_then(|()| Sight::open(EVERY, true)) {
             Ok(feed) => {
+                sh.send(json!({"t":"screenFeed","on":true}));
                 let (mut checked, bar) = (Instant::now(), mac::visible().1);
                 // The taskbar is at the bottom, and its clock and buttons change by themselves too.
                 let floor = if cfg!(windows) { bar + mac::visible().3 } else { f64::MAX };
@@ -94,6 +95,7 @@ pub fn serve(sh: Arc<Shared>) {
                         }
                     }
                 }
+                sh.send(json!({"t":"screenFeed","on":false}));
                 lock(&VIEW).last = None;
             }
             Err(e) => {

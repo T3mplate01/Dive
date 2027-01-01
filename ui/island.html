@@ -185,8 +185,9 @@ function sendIt(){
   send({a:"send",v});
 }
 const idle=()=>["listening","asleep","muted"].includes(state);
+let localMode=false;
 function drawField(){
-  const w=$("#write"),m=$("#mic"),name=muted?"Turn the microphone on (⌘D)":"Turn the microphone off (⌘D)";
+  const w=$("#write"),m=$("#mic"),name=localMode?"Speak once (⌘D)":muted?"Turn the microphone on (⌘D)":"Turn the microphone off (⌘D)";
   w.classList.toggle("mute",muted);w.classList.toggle("busy",!!work||!["listening","hearing","asleep","muted"].includes(state));
   m.setAttribute("aria-label",name);m.title=name;
 }
@@ -238,7 +239,7 @@ function restyle(v){
 }
 addEventListener("resize",()=>{fixed=false;last="";below()});
 $("#end").onclick=()=>{send({a:"end"});hide()};
-function voice(){const on=muted;send({a:"mute",on:!on});if(on)wrote()}
+function voice(){if(localMode){send({a:"speak"});wrote();return}const on=muted;send({a:"mute",on:!on});if(on)wrote()}
 $("#text").onkeydown=e=>{
   if(e.isComposing)return;
   const stop=e.metaKey&&e.shiftKey&&e.code==="Period",talk=e.metaKey&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&e.code==="KeyD";
@@ -259,7 +260,7 @@ $("#gone").onclick=()=>{if($("#note").classList.contains("ask"))send({a:"stop"})
 window.dive=m=>{
   switch(m.t){
     case"init":muted=m.muted;paint();drawField();break;
-    case"config":if(m.v)restyle(m.v);break;
+    case"config":localMode=!!m.local;drawField();if(m.v)restyle(m.v);break;
     case"muted":muted=m.v;paint();drawField();break;
     case"work":working(!!m.on);drawField();break;
     case"step":if(work)work.steps++;break;

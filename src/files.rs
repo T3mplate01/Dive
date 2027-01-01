@@ -170,6 +170,11 @@ fn book() -> PathBuf {
     own_dir().join("moved.json")
 }
 
+pub fn last_move() -> Option<String> {
+    let _one = lock(&BOOK);
+    moves().pop().map(|m| format!("{} · {} files", m.what, m.files.len()))
+}
+
 fn moves() -> Vec<Moved> {
     let v = fs::read(book()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
     v.as_array().into_iter().flatten().map(Moved::from).collect()
@@ -292,7 +297,11 @@ fn sort(a: &Value) -> Result<String, String> {
         };
         let Some(to) = to.map(|t| proper(&t)).filter(|t| !t.is_empty() && !t.starts_with('.')) else { continue };
         *count.entry(to.clone()).or_default() += 1;
-        plan.push((p.clone(), dir.join(to).join(name(&p))));
+        let destination = dir.join(to);
+        if destination.is_symlink() {
+            return Err(format!("Will not sort into a symbolic link: {}", short(&destination)));
+        }
+        plan.push((p.clone(), destination.join(name(&p))));
     }
     if plan.is_empty() {
         return Err(format!("There is nothing to sort in {}", short(&dir)));

@@ -7,7 +7,12 @@ use std::path::Path;
 type Fits = fn(&str) -> bool;
 const SWITCH: Fits = |v| ["on", "off"].contains(&v);
 
-const ALL: [(&str, &str, Fits); 15] = [
+const ALL: [(&str, &str, Fits); 20] = [
+    ("updates", "off", SWITCH),
+    ("mode", "assistant", |v| v == "assistant" || (crate::local::AVAILABLE && v == "local")),
+    ("routine", "Notes, Calendar", crate::local::routine_ok),
+    ("language", "en-US", |v| matches!(v, "en-US" | "nl-NL")),
+    ("apple_ai", "off", SWITCH),
     ("key_talk", "ctrl+Space", crate::keys::fits),
     ("key_write", "ctrl+shift+Space", crate::keys::fits),
     ("focus", "off", |v| ["auto", "on", "off"].contains(&v)),

@@ -101,6 +101,7 @@ fn plain_ai(sh: &Shared, system: &str, web: bool, ask: &str, stop: &AtomicBool) 
     c.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1").current_dir(sh.dir.join("work"));
     c.args(["-p", "--output-format", "text", "--model", &cfg.claude_model, "--effort", "medium", "--system-prompt", system, "--setting-sources", "project", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"]);
     if web { c.args(["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch"]) } else { c.args(["--tools", ""]) };
+    crate::local::status(sh, "Sending context to Claude");
     told(run_until(c, Some(ask), LONG, &|| stop.load(SeqCst)))
 }
 

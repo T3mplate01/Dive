@@ -317,6 +317,7 @@ fn allowed(sh: &Shared, tool: &str, args: &Value, at: Option<(f64, f64)>, readin
     if matches!(tool, "click" | "press_keys") {
         AIMED.store(sh.turn.load(SeqCst), SeqCst);
     }
+    crate::local::status(sh, &format!("Action · {tool}"));
     Ok(there)
 }
 
@@ -334,7 +335,7 @@ pub fn ordered(sh: &Shared, found: Result<Option<(gate::Kind, String)>, String>,
     if sh.called_off() {
         return Err("Stopped: the user stopped Dive".into());
     }
-    let r = lock(&sh.orders).may_in(kind, mail);
+    let r = lock(&sh.orders).confirmed_action(kind, mail);
     sh.log(match &r {
         Ok(()) => format!("You ordered it, so it uses {what}"),
         Err(_) => format!("Held back {what}: you did not order that"),
