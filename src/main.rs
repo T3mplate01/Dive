@@ -199,6 +199,10 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         },
         "config" => {
             let key = m["k"].as_str().unwrap_or("");
+            if key == "hearing" && matches!(v.as_str(), "nano" | "cohere") && !ears::has_cohere_model(&v) {
+                send_config(sh);
+                return;
+            }
             if lock(&sh.cfg).set(key, &v) {
                 save(sh, None);
                 match key {
@@ -277,7 +281,7 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere() }));
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano") }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
@@ -291,15 +295,22 @@ fn start_ears(sh: &Shared) {
             sh.log(format!("Using the slower speech recogniser: {e}"));
         }
     }
-    let wanted = lock(&sh.cfg).hearing == "cohere";
-    if wanted && up(&sh.cohere) {
+    let profile = lock(&sh.cfg).hearing.clone();
+    let name = match profile.as_str() {
+        "nano" => Some("Cohere Transcribe 2 Nano"),
+        "cohere" => Some("Cohere Transcribe 2"),
+        _ => None,
+    };
+    if name.is_some() && sh.cohere.using_cohere(&profile) {
         return;
     }
     sh.cohere.stop();
-    let which = match wanted.then(|| sh.cohere.start_cohere()) {
+    let which = match name {
         None => "the fast speech model".into(),
-        Some(Ok(())) => "Cohere Transcribe 2".into(),
-        Some(Err(e)) => format!("the fast speech model, without Cohere Transcribe 2: {e}"),
+        Some(name) => match sh.cohere.start_cohere(&profile) {
+            Ok(()) => name.into(),
+            Err(e) => format!("the fast speech model, without {name}: {e}"),
+        },
     };
     sh.log(format!("Hearing with {which}"));
 }

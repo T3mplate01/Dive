@@ -76,6 +76,7 @@ h2{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--fai
 .pick button{justify-content:center;border-radius:12px;padding:7px 8px;font-size:12.5px;text-align:center}
 .pick button.sel{border-color:rgba(167,139,250,.7);color:var(--violet)}
 .pick button:disabled{opacity:.4;cursor:default}
+.speech-levels{gap:2px}.speech-levels button{font-size:11px;padding:7px 2px;white-space:nowrap;border-radius:4px}.speech-levels button:first-child{border-radius:12px 4px 4px 12px}.speech-levels button:last-child{border-radius:4px 12px 12px 4px}.speech-legacy{justify-self:start}.speech-legacy button{font-size:11px;padding:4px 8px}
 textarea{font:inherit;font-size:13px;line-height:1.45;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px;outline:none;width:100%;resize:vertical;min-height:72px}
 textarea:focus-visible{border-color:var(--violet)}
 select{font:inherit;font-size:13px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px;outline:none;width:100%}
@@ -217,7 +218,7 @@ body.local .online,body.local #browser,body.local #game,body.local #mute,body:no
     <h2>Hearing</h2>
     <div class="opt"><span>Microphone</span><div class="pick" data-k="voice"><button data-v="on">On</button><button data-v="off">Off, I type</button></div><small>Off closes the microphone, and your shortcut for talking opens the field at the logo instead. ⌘D switches between talking and typing.</small></div>
     <div class="opt"><span>Sounds</span><div class="pick" data-k="sounds"><button data-v="off">Off</button><button data-v="on">On</button></div><small>A short sound when Dive starts to listen, and when it stops.</small></div>
-    <div class="opt"><span>Speech model</span><div class="pick" data-k="hearing"><button data-v="fast">Fast</button><button data-v="cohere">Cohere Transcribe 2</button></div><small id="hearnote">Two quick models hear everything first. When they differ, Cohere Transcribe 2 decides: it gets more words right, above all in noise, and takes about 0.1 seconds longer. Fast skips that.</small></div>
+    <div class="opt"><span>Speech model</span><div class="pick speech-levels" data-k="hearing" role="group" aria-label="Speech model effort"><button data-v="nano" title="Cohere Transcribe 2 Nano" disabled>Light</button><button data-v="cohere" title="Cohere Transcribe 2" disabled>Medium</button><button data-v="musci" title="Not yet benchmarked" disabled>High</button><button data-v="ark" title="Not yet benchmarked" disabled>Extra High</button></div><small id="hearnote" role="status">Choose a local speech model. Higher levels are not available until they show a meaningful accuracy improvement at usable speed.</small><div class="pick speech-legacy" data-k="hearing"><button data-v="fast" title="Keep the existing fast recognizers without Cohere">Fast fallback</button></div></div>
     <div class="opt"><span>Answers</span><div class="pick" data-k="listen"><button data-v="smart">Everything you say</button><button data-v="name">Only after “Hey Dive”</button></div><small>After “Hey Dive”, what you say in the next 30 seconds is for Dive too. Say “go to sleep” and it waits until it hears “Hey Dive” again.</small></div>
   </section>
   <section>
@@ -329,8 +330,7 @@ const $=s=>document.querySelector(s),send=o=>window.ipc.postMessage(JSON.stringi
 const LABEL={listening:["Ready","Say anything. All of it is for Dive."],asleep:["Asleep","Say “Hey Dive” to wake it."],hearing:["Hearing you","Keep going. It waits if you pause or say uhm."],thinking:["Thinking","Still listening. Talk any time to add something."],looking:["Looking","The camera is open for a moment."],muted:["Muted","It only listens for “Dive, unmute”."],waiting:["Waiting for you","It carries on when you stop using the mouse and keyboard."]};
 const COLORS={looking:["#fcd34d","#f97316"],muted:["#6b7280","#374151"],asleep:["#6b7280","#374151"],waiting:["#94a3b8","#64748b"]};
 let localMode=false,screenFeed=false,activity="",clearActivity,undoLabel="",step=0;
-let cfg={},claudeModels=[],codexModels=[],codexDefault="",codexFast={},cohere=true;
-const HEARNOTE=document.querySelector("#hearnote").textContent;
+let cfg={},claudeModels=[],codexModels=[],codexDefault="",codexFast={},cohere=false,nano=false;
 function drawConfig(){
   $("#restart").hidden=!cfg.mode||cfg.mode===(localMode?"local":"assistant");
   $("#restart").textContent="Quit and reopen Dive to switch. "+(localMode?"Local":"Assistant")+" is still active.";
@@ -352,13 +352,17 @@ function drawConfig(){
   $("#fast").hidden=provider!=="codex";
   $("#fast").querySelectorAll("button").forEach(b=>{b.disabled=fast===undefined});
   $("#fastnote").textContent=fast===undefined?"This model has no fast mode.":(fast?fast.replace(/[.\s]*$/,"")+". ":"")+"Works from your next request.";
-  document.querySelector('.pick[data-k="hearing"] [data-v="cohere"]').disabled=!cohere;
+  document.querySelector('.speech-levels [data-v="cohere"]').disabled=!cohere;
+  document.querySelector('.speech-levels [data-v="nano"]').disabled=!nano;
+  document.querySelectorAll('.pick[data-k="hearing"] button').forEach(b=>b.setAttribute("aria-pressed",String(cfg.hearing===b.dataset.v)));
   $("#size").value=cfg.size;$("#sizenow").textContent=cfg.size+" px";
   $("#folder").textContent=cfg.folder?"\u200e"+cfg.folder:"Dive chooses";$("#folder").title=cfg.folder||"";$("#nofolder").hidden=!cfg.folder;
   drawKeys();
   if(document.activeElement!==$("#mine"))$("#mine").value=cfg.instructions||"";
   if(document.activeElement!==$("#private"))$("#private").value=cfg.private_apps||"";
-  $("#hearnote").textContent=cohere?HEARNOTE:"Cohere Transcribe 2 needs cohere-transcribe-2-q5_k.gguf in ~/Library/Application Support/Dive/models.";
+  const selected=cfg.hearing==="nano"?("Light: Cohere Transcribe 2 Nano."+(nano?"":" Model unavailable; using Fast fallback.")):cfg.hearing==="cohere"?("Medium: Cohere Transcribe 2."+(cohere?"":" Model unavailable; using Fast fallback.")):"Fast fallback: existing quick recognizers.";
+  const missing=[!nano?"Light needs cohere-transcribe-2-nano-q5_k.gguf":null,!cohere?"Medium needs cohere-transcribe-2-q5_k.gguf":null].filter(Boolean);
+  $("#hearnote").textContent=selected+(missing.length?" "+missing.join("; ")+" in Dive's models folder, with CrispASR installed.":"")+" High and Extra High are reserved for local models with verified accuracy and speed gains.";
 }
 let shortcuts={},rec=null,guided=false;
 function drawKeys(){
@@ -562,7 +566,7 @@ window.dive=m=>{
       localMode=!!m.local;document.body.classList.toggle("local",localMode);
       document.querySelectorAll("[data-local-mode]").forEach(el=>{el.hidden=!m.localAvailable});
       if(localMode&&$("#empty"))$("#empty").textContent="Try “Open Calculator” or “Where is the Share button?”";
-      cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;drawConfig();drawState();break;
+      cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;nano=!!m.nano;drawConfig();drawState();break;
     case"access":for(const[k,ok,name]of[["mic",m.mic==="yes","Microphone"],["screen",m.screen,"Screen Recording"],["control",m.control,"Accessibility"]])document.querySelectorAll(`[data-perm=${k}]`).forEach(r=>{r.querySelector(".dot").classList.toggle("ok",!!ok);r.querySelector("small").textContent=ok?"Allowed":"Needs "+name;r.querySelector("button").hidden=!!ok});break;
     case"shortcut":$("#keynote").textContent=m.text;$("#keynote").hidden=!m.text;break;
     case"reported":$("#wrong").value="";$("#reportnote").textContent="Saved. Finder shows the file.";break;
