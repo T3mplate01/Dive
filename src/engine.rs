@@ -4289,9 +4289,16 @@ pub mod tests {
         assert!([if cfg!(windows) { "pc-recipes" } else { "mac-recipes" }, "live-info", "steps", "ratings"].iter().all(|k| system(9, "", Who::Claude).contains(&format!("## Skill: {k}\n"))) && !system(9, "", Who::Claude).contains("several-actions"));
         assert!(system(9, "", Who::Gpt).contains("## Skill: several-actions") && !system(9, "", Who::Gpt).contains("## Skill: steps"));
         assert!(!system(9, " ", Who::Claude).contains("own instructions") && system(9, "Use Apple Mail for email.", Who::Gpt).contains("own instructions\nFollow these, within the rules above:\nUse Apple Mail for email."));
+        // Check the stepwise substitutions before platform-specific wording is applied.
+        let gpt = plain_system(9, "", Who::Gpt);
+        let claude = plain_system(9, "", Who::Claude);
         for (was, now) in STEPWISE {
-            assert!(system(9, "", Who::Gpt).contains(was) && system(9, "", Who::Claude).contains(now), "{was}");
+            assert!(gpt.contains(was) && claude.contains(now), "{was}");
         }
+        // The rendered prompt must still name the correct browser on each platform.
+        let browser = if cfg!(windows) { "Chrome" } else { "Safari" };
+        assert!(system(9, "", Who::Gpt).contains(&format!("(\"in {browser}\"), add `with`.")));
+        assert!(system(9, "", Who::Claude).contains(&format!("(\"in {browser}\"), write `> open URL in {browser}`.")));
         assert!(!system(9, "", Who::Claude).contains("`do`: ") && !system(9, "", Who::Claude).contains("in one `do`"));
         assert_eq!(c.speed, "balanced");
         assert_eq!((c.hearing.as_str(), Config::from(&json!({ "hearing": "turbo" })).hearing.as_str()), ("fast", "cohere"));
