@@ -1,9 +1,9 @@
 name: windows
 on:
   push:
-    branches: [windows]
+    branches: [test/speech-model-effort-windows]
 concurrency:
-  group: windows
+  group: speech-model-effort-windows
   cancel-in-progress: true
 env:
   CARGO_PROFILE_RELEASE_LTO: "off"
