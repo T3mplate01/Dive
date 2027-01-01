@@ -52,6 +52,15 @@ fn publish(sh: &Shared, phase: &str, message: &str, percent: u64) {
 
 pub fn cancel() { CANCEL.store(true, SeqCst); }
 
+// Give a normal quit a chance to stop the transfer and remove its temporary file.
+pub fn shutdown() {
+    cancel();
+    for _ in 0..40 {
+        if snapshot()["phase"] != "running" { return; }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub fn auto(sh: Arc<Shared>) {
     if sh.local || !crate::prefs::is(&sh, "voice", "on") || lock(&sh.cfg).hearing != "cohere" { return; }
     start(sh, "cohere", true);
@@ -100,20 +109,21 @@ fn digest_matches(output: &str, expected: &str) -> bool {
     output.split_whitespace().any(|word| word.eq_ignore_ascii_case(expected))
 }
 
-fn verify(path: &Path, m: &Model) -> Result<(), String> {
+fn verify(path: &Path, m: &Model, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut c = { let mut c = engine::cmd(&system_tool("shasum")?); c.args(["-a", "256"]).arg(path); c };
     #[cfg(windows)]
     let mut c = { let mut c = engine::cmd(&system_tool("certutil")?); c.arg("-hashfile").arg(path).arg("SHA256"); c };
     c.stdin(Stdio::null());
-    let out = engine::run(c, None, Duration::from_secs(180)).map_err(|_| "Could not verify the downloaded file".to_owned())?;
-    if digest_matches(&out, m.sha) { Ok(()) } else { Err("Model checksum failed. Nothing was installed; retry the download.".into()) }
+    let (ok, out, _) = engine::run_until(c, None, Duration::from_secs(180), cancelled).map_err(|_| "Could not verify the downloaded file".to_owned())?;
+    if ok && digest_matches(&out, m.sha) { Ok(()) } else { Err("Model checksum failed. Nothing was installed; retry the download.".into()) }
 }
 
 struct Temp(PathBuf);
 impl Drop for Temp { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
 fn download(sh: &Shared, m: &Model) -> Result<(), String> {
+    if CANCEL.load(SeqCst) { return Err("No model was installed.".into()); }
     let dir = model_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create the models folder: {e}"))?;
     let final_path = dir.join(m.file);
@@ -149,7 +159,7 @@ fn download(sh: &Shared, m: &Model) -> Result<(), String> {
     }
     if fs::metadata(&path).map_err(|e| e.to_string())?.len() > m.limit { return Err("Model exceeded the expected size.".into()); }
     publish(sh, "running", "Verifying model checksum…", 99);
-    verify(&path, m)?;
+    verify(&path, m, &|| CANCEL.load(SeqCst))?;
     if CANCEL.load(SeqCst) { return Err("No model was installed.".into()); }
     if final_path.exists() { return Ok(()); }
     fs::rename(&path, final_path).map_err(|e| format!("Could not install the verified model: {e}"))
@@ -165,4 +175,21 @@ fn catalog_and_checksum_are_fixed() {
         assert!(m.limit >= m.approximate && digest_matches(&format!("{}  file", m.sha), m.sha));
         assert!(!digest_matches("wrong checksum", m.sha));
     }
+}
+
+
+#[test]
+fn rejects_corrupt_model_and_verifies_real_platform_checksum() {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = Temp(std::env::temp_dir().join(format!("dive-checksum-{}-{stamp}", std::process::id())));
+    fs::create_dir(&dir.0).unwrap();
+    let path = dir.0.join("test.gguf");
+    let m = Model { file: "test.gguf", url: "", sha: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", limit: 5, approximate: 5 };
+    fs::write(&path, b"hello").unwrap();
+    assert!(verify(&path, &m, &|| false).is_ok());
+    fs::write(&path, b"wrong").unwrap();
+    assert!(verify(&path, &m, &|| false).is_err());
+    let saved = dir.0.clone();
+    drop(dir);
+    assert!(!saved.exists());
 }

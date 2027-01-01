@@ -823,6 +823,7 @@ fn main() {
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if window_id == window.id() => window.set_visible(false),
             Event::LoopDestroyed => {
+                speech_download::shutdown();
                 sh.deafen();
                 let _ = record::stop();
                 engine::end_started();
