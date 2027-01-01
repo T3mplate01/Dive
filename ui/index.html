@@ -184,7 +184,7 @@ body.local .online,body.local #browser,body.local #game,body.local #mute,body:no
 </main>
 <aside>
   <div class="drawer-head"><b>Details</b><div class="spacer"></div><button id="close">Close</button></div>
-  <section id="mode" hidden>
+  <section data-local-mode hidden>
     <h2>Mode</h2>
     <div class="opt">
       <div class="pick" data-k="mode"><button data-v="local">Local</button><button data-v="assistant">Assistant</button></div>
@@ -193,7 +193,7 @@ body.local .online,body.local #browser,body.local #game,body.local #mute,body:no
     </div>
   </section>
   <section class="offline">
-    <h2>On this Mac</h2>
+    <h2>On-device settings</h2>
     <div class="opt"><span>Speak once · up to six seconds</span><div class="pick" data-k="language"><button data-v="en-US">English</button><button data-v="nl-NL">Nederlands</button></div><small>Requires on-device speech for that language. Try “Open Rekenmachine” or “Hoe laat is het?”</small></div>
     <div class="opt"><span>Apple Intelligence answers</span><div class="pick" data-k="apple_ai"><button data-v="off">Off</button><button data-v="on">On</button></div><small>Text answers only. Requires macOS 26 and an available on-device model.</small></div>
     <label class="opt"><span>“Start my work session”</span><textarea rows="2" id="routine" maxlength="426"></textarea><small>Enter up to six installed app names, separated by commas.</small></label>
@@ -301,12 +301,12 @@ body.local .online,body.local #browser,body.local #game,body.local #mute,body:no
 </aside>
 <dialog id="guide" aria-labelledby="hi">
   <div class="guideBrand"><svg aria-hidden="true" viewBox="0 0 100 100"><use href="#logo"/></svg>Dive<span id="stage"></span></div>
-  <h1 id="hi">Your Mac. Your voice. Your AI.</h1>
+  <h1 id="hi">Get started with Dive</h1>
   <div data-step="0">
     <p class="offline">Start with a typed command. You can try Dive without an account or a microphone.</p>
     <p class="online">Your assistant can use Claude or ChatGPT. Review what it can access before your first request.</p>
-    <div class="choice"><b>Local</b><p>Open apps, find a button or sort a folder. Speak once uses on-device recognition. Your chat stays in this window until you quit.</p></div>
-    <div class="choice"><b>Assistant</b><p>Choose this in Details and reopen Dive for multi-step tasks. Your provider may receive text, images and file contents. Dive saves conversation history on your Mac.</p></div>
+    <div class="choice" data-local-mode hidden><b>Local</b><p>Open apps, find a button or sort a folder. Speak once uses on-device recognition. Your chat stays in this window until you quit.</p></div>
+    <div class="choice"><b>Assistant</b><p><span data-local-mode hidden>Choose this in Details and reopen Dive for multi-step tasks. </span>Your provider may receive text, images and file contents. Dive saves conversation history on your Mac.</p></div>
   </div>
   <div data-step="1" hidden>
     <p class="offline">Speak once asks for Microphone and Speech Recognition when you click it. Accessibility lets Dive point to named controls. You can skip all of these.</p>
@@ -424,7 +424,7 @@ function drawState(){
   if(localMode){
     const workingNow=state==="thinking";
     $("#st").textContent=workingNow?"Working":"Ready";
-    $("#sub").textContent=workingNow?"Use Stop to interrupt.":"On this Mac · Microphone off";
+    $("#sub").textContent=workingNow?"Use Stop to interrupt.":"Local mode · Microphone off";
     return;
   }
   const[l,s]=words?["Hearing you","“"+words+"”"]:looks()&&state==="listening"?lookText():state==="listening"&&cfg.listen==="name"?["Ready","Say “Hey Dive” first."]:state==="muted"&&cfg.voice==="off"?["Ready","The microphone is closed. Type what you need."]:LABEL[state]||[state,""];$("#st").textContent=l;$("#sub").textContent=muted&&state==="thinking"?"The microphone is off. You can type more.":s}
@@ -445,7 +445,7 @@ document.querySelectorAll(".acct[data-id]").forEach(a=>{
 function openGuide(n=0){
   step=n;
   $("#stage").textContent=(n+1)+" / 3";
-  $("#hi").textContent=["Your Mac. Your voice. Your AI.","Choose what Dive can access","Try your first command"][n];
+  $("#hi").textContent=["Get started with Dive","Choose what Dive can access","Try your first command"][n];
   document.querySelectorAll("[data-step]").forEach(el=>el.hidden=Number(el.dataset.step)!==n);
   $("#back").textContent=n?"Back":"Skip setup";
   $("#start").textContent=n===2?"Finish":"Continue";
@@ -560,7 +560,7 @@ window.dive=m=>{
     case"undoable":undoLabel=m.text||"";$("#undo").hidden=!undoLabel;$("#undo").title=undoLabel;break;
     case"config":
       localMode=!!m.local;document.body.classList.toggle("local",localMode);
-      $("#mode").hidden=!m.localAvailable;
+      document.querySelectorAll("[data-local-mode]").forEach(el=>{el.hidden=!m.localAvailable});
       if(localMode&&$("#empty"))$("#empty").textContent="Try “Open Calculator” or “Where is the Share button?”";
       cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;drawConfig();drawState();break;
     case"access":for(const[k,ok,name]of[["mic",m.mic==="yes","Microphone"],["screen",m.screen,"Screen Recording"],["control",m.control,"Accessibility"]])document.querySelectorAll(`[data-perm=${k}]`).forEach(r=>{r.querySelector(".dot").classList.toggle("ok",!!ok);r.querySelector("small").textContent=ok?"Allowed":"Needs "+name;r.querySelector("button").hidden=!!ok});break;
