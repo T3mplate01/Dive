@@ -1,10 +1,13 @@
 mod ahead;
 mod aside;
+#[cfg_attr(windows, path = "win/ax.rs")]
 mod ax;
 mod brain;
 mod captions;
 mod careful;
+#[cfg_attr(windows, path = "win/desk.rs")]
 mod desk;
+#[cfg_attr(windows, path = "win/dock.rs")]
 mod dock;
 mod ears;
 mod echo;
@@ -20,6 +23,7 @@ mod follow;
 mod game;
 mod gate;
 mod hand;
+mod here;
 mod ink;
 mod keys;
 mod later;
@@ -27,6 +31,7 @@ mod learn;
 mod list;
 mod local;
 mod login;
+#[cfg_attr(windows, path = "win/mac.rs")]
 mod mac;
 mod mcp;
 mod memory;
@@ -35,19 +40,35 @@ mod net;
 mod noise;
 mod notes;
 mod old;
+#[cfg(windows)]
+#[path = "win/os.rs"]
+mod os;
 mod paint;
+#[cfg_attr(windows, path = "win/panel.rs")]
+mod panel;
 mod pick;
+#[cfg(windows)]
+#[path = "win/pipe.rs"]
+mod pipe;
 mod plan;
 mod prefs;
 mod private;
 mod quick;
 mod record;
+#[cfg(windows)]
+#[path = "win/recorder.rs"]
+mod recorder;
 mod report;
+#[cfg(windows)]
+#[path = "win/say.rs"]
+mod say;
 mod scribe;
 mod second;
+#[cfg_attr(windows, path = "win/sight.rs")]
 mod sight;
 mod skim;
 mod sounds;
+#[cfg_attr(windows, path = "win/start.rs")]
 mod start;
 mod tabs;
 mod tasks;
@@ -56,12 +77,15 @@ mod updates;
 mod usage;
 mod view;
 mod watch;
+#[cfg(windows)]
+#[path = "win/wave.rs"]
+mod wave;
 mod web;
 mod words;
 
 use engine::{Config, Heard, Job, Shared, lock, recent};
-use muda::accelerator::{Accelerator, CMD_OR_CTRL, Code as Key, Modifiers};
-use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use muda::MenuEvent;
+use panel::TOP;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, mpsc};
@@ -69,9 +93,8 @@ use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 use tao::window::{Window, WindowBuilder};
-use wry::{BackgroundThrottlingPolicy, WebViewBuilder, WebViewExtMacOS};
+use wry::BackgroundThrottlingPolicy;
 use wry::http::Request;
 
 enum Ev {
@@ -94,7 +117,6 @@ enum Ev {
 }
 
 const MARK: (f64, f64) = (52.0, 52.0);
-const TOP: f64 = 38.0;
 
 pub fn save(sh: &Shared, look: Option<&str>) {
     let path = sh.dir.join("settings.json");
@@ -164,9 +186,14 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         "report" => match report::write(sh, &v, m["at"].as_u64().unwrap_or(0)) {
             Ok(file) => {
                 sh.send(json!({ "t": "reported" }));
-                let mut c = engine::cmd("open");
-                c.arg("-R").arg(file);
-                std::thread::spawn(move || c.status());
+                #[cfg(windows)]
+                let _ = os::launch("explorer.exe", Some(&format!("/select,{}", os::quoted(&file.display().to_string()))));
+                #[cfg(target_os = "macos")]
+                {
+                    let mut c = engine::cmd("open");
+                    c.arg("-R").arg(file);
+                    std::thread::spawn(move || c.status());
+                }
             }
             Err(e) => sh.problem(e),
         },
@@ -250,7 +277,7 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "local": sh.local, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere() }));
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere() }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
@@ -277,126 +304,15 @@ fn start_ears(sh: &Shared) {
     sh.log(format!("Hearing with {which}"));
 }
 
-#[repr(C)]
-struct Rect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-}
-
-// The island is pinned at the top of its screen. Its page always reaches over the whole screen below the menu bar, and the window shows only this part of it.
-// Were the page to change size with the window, macOS would show its old picture in the wrong place until it had drawn itself again.
-fn resize(w: &Window, page: &wry::WebView, (left, width, height): (f64, f64, f64)) {
-    let below = w.primary_monitor().map_or(900.0, |m| m.size().to_logical::<f64>(m.scale_factor()).height);
-    let (x, y, all) = w.current_monitor().or_else(|| w.primary_monitor()).map_or((0.0, 0.0, (1440.0, 900.0)), |m| {
-        let (sf, p) = (m.scale_factor(), m.position());
-        (p.x as f64 / sf, p.y as f64 / sf, m.size().to_logical::<f64>(sf).into())
-    });
-    let all: (f64, f64) = (all.0, all.1 - TOP);
-    let size = (width.min(all.0), height.min(all.1));
-    let page = &*page.webview() as *const _ as Obj;
-    unsafe {
-        let sel = |name: &std::ffi::CStr| sel_registerName(name.as_ptr());
-        let send = objc_msgSend as unsafe extern "C" fn();
-        let mask: unsafe extern "C" fn(Obj, Obj, usize) = std::mem::transmute(send);
-        let place: unsafe extern "C" fn(Obj, Obj, Rect) = std::mem::transmute(send);
-        let show: unsafe extern "C" fn(Obj, Obj, Rect, bool) = std::mem::transmute(send);
-        // Both change before macOS draws again. It counts up from the bottom, in a window and on the main screen.
-        mask(page, sel(c"setAutoresizingMask:"), 0);
-        place(page, sel(c"setFrame:"), Rect { x: -left, y: size.1 - all.1, w: all.0, h: all.1 });
-        show(w.ns_window(), sel(c"setFrame:display:"), Rect { x: x + left, y: below - y - TOP - size.1, w: size.0, h: size.1 }, true);
-    }
-}
-
 // Pages are built in one file each, with the shared card animation put in where they ask for it.
 fn page(html: &str) -> String {
     html.replace("<!--CARD-->", &format!("<script>{}</script>", include_str!("../ui/card.js")))
 }
 
-type Obj = *mut std::ffi::c_void;
-
-#[link(name = "objc")]
-unsafe extern "C" {
-    fn sel_registerName(name: *const std::ffi::c_char) -> Obj;
-    fn objc_getClass(name: *const std::ffi::c_char) -> Obj;
-    fn object_setClass(obj: Obj, class: Obj) -> Obj;
-    fn objc_allocateClassPair(from: Obj, name: *const std::ffi::c_char, extra: usize) -> Obj;
-    fn objc_registerClassPair(class: Obj);
-    fn class_addMethod(class: Obj, sel: Obj, does: *const std::ffi::c_void, types: *const std::ffi::c_char) -> bool;
-    fn objc_msgSend();
-}
-
-extern "C" fn may_type(_: Obj, _: Obj) -> bool {
-    field::types()
-}
-
-fn panel() -> Obj {
-    unsafe {
-        let name = c"DivePanel".as_ptr();
-        let new = objc_allocateClassPair(objc_getClass(c"NSPanel".as_ptr()), name, 0);
-        if !new.is_null() {
-            class_addMethod(new, sel_registerName(c"canBecomeKeyWindow".as_ptr()), may_type as *const std::ffi::c_void, c"B@:".as_ptr());
-            objc_registerClassPair(new);
-        }
-        objc_getClass(name)
-    }
-}
-
-// Gives the keyboard to the field at the logo, or back to the app the user is in, which stays in front all along.
-fn keyboard(w: &Window, page: &wry::WebView, on: bool) {
-    let send: unsafe extern "C" fn(Obj, Obj, isize) = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
-    let tell = |what: &std::ffi::CStr| unsafe { send(w.ns_window(), sel_registerName(what.as_ptr()), 0) };
-    if on {
-        tell(c"makeKeyWindow");
-        let _ = page.focus();
-    } else {
-        tell(c"orderOut:");
-        tell(c"orderFrontRegardless");
-    }
-}
-
 fn write_at_logo(w: &Window, page: &wry::WebView, on: bool) {
     if field::set_open(on) {
-        keyboard(w, page, on);
+        panel::keyboard(w, page, on);
         let _ = page.evaluate_script(&format!("dive({{t:'write',on:{on}}})"));
-    }
-}
-
-// macOS shows only panels over another app's full-screen space, and only a panel that never activates its app
-// can be clicked without pulling the user out of theirs. Must run before the page goes in, which starts observing the window's class,
-// and on a window never shown before: one shown as a plain window stays on the desktop if Dive starts behind a full-screen app.
-fn float_over_everything(w: &Window, level: Option<isize>) {
-    let send: unsafe extern "C" fn(Obj, Obj, isize) -> isize = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
-    let ns = w.ns_window();
-    unsafe {
-        let sel = |name: &std::ffi::CStr| sel_registerName(name.as_ptr());
-        object_setClass(ns, panel());
-        send(ns, sel(c"setStyleMask:"), send(ns, sel(c"styleMask"), 0) | 1 << 7);
-        send(ns, sel(c"setHidesOnDeactivate:"), 0);
-        // The style alone is ignored on a window that already exists.
-        let quiet = sel(c"_setPreventsActivation:");
-        if send(ns, sel(c"respondsToSelector:"), quiet as isize) & 0xff != 0 {
-            send(ns, quiet, 1);
-        }
-        if let Some(l) = level {
-            send(ns, sel(c"setLevel:"), l);
-        }
-        send(ns, sel(c"setCollectionBehavior:"), 1 | 1 << 4 | 1 << 6 | 1 << 8);
-        send(ns, sel(c"orderFrontRegardless"), 0);
-    }
-}
-
-// macOS takes a see-through window that is always on top for a covered one. WebKit then stops its frames and fades,
-// which leaves the progress bar, the pill with its stop button and the drawings invisible.
-fn never_hidden(page: &wry::WebView) {
-    let send: unsafe extern "C" fn(Obj, Obj, isize) -> isize = unsafe { std::mem::transmute(objc_msgSend as unsafe extern "C" fn()) };
-    let page = &*page.webview() as *const _ as Obj;
-    unsafe {
-        let notice = sel_registerName(c"_setWindowOcclusionDetectionEnabled:".as_ptr());
-        if send(page, sel_registerName(c"respondsToSelector:".as_ptr()), notice as isize) & 0xff != 0 {
-            send(page, notice, 0);
-        }
     }
 }
 
@@ -481,6 +397,8 @@ fn shared(emit: engine::Emit, dir: std::path::PathBuf, jobs: mpsc::Sender<Job>, 
 // Everything that listens, thinks and acts.
 fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::Thought>) {
     engine::tidy(&sh.dir.join("work"));
+    #[cfg(windows)]
+    std::thread::spawn(mac::shell_ready);
     let (a, b, e) = (sh.clone(), sh.clone(), sh.clone());
     let (heard_tx, heard_rx) = mpsc::channel::<Heard>();
     std::thread::spawn(move || engine::worker(a, rx));
@@ -537,7 +455,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
         };
         let second = || {
             if let Err(e) = g.second.start() {
-                g.log(format!("Hearing without macOS's own recognizer: {e}"));
+                g.log(format!("Hearing without {}: {e}", if cfg!(windows) { "the second recognizer" } else { "macOS's own recognizer" }));
             }
         };
         guard();
@@ -592,20 +510,32 @@ fn rehearse(dir: std::path::PathBuf) {
 }
 
 fn main() {
+    #[cfg(windows)]
+    panel::ready();
     match std::env::args().nth(1).as_deref() {
         Some("mcp") => return mcp::serve(std::env::args().nth(2).as_deref() == Some("mind")),
         Some("ready") => return ink::get_ready(),
+        #[cfg(windows)]
+        Some("wifi-back") => return desk::wifi_back(&std::env::args().nth(2).unwrap_or_default()),
+        #[cfg(windows)]
+        Some("film") => return recorder::run(&std::env::args().skip(2).collect::<Vec<_>>()),
+        #[cfg(windows)]
+        Some("print") => return panel::print(&std::env::args().nth(2).unwrap_or_default(), &std::env::args().nth(3).unwrap_or_default()),
         Some("look") => return web::look(&std::env::args().nth(2).unwrap_or_default()),
         // What the AI is told, for checking it without starting the app.
         Some("prompt") => {
             let which = std::env::args().nth(2).unwrap_or_default();
-            return println!("{}{}", engine::system(engine::MOST, "", match which.as_str() { "mind" => engine::Who::Mind, "gpt" => engine::Who::Gpt, "quick" => engine::Who::Quick, "quickmind" => engine::Who::QuickMind, "deep" => engine::Who::Deep, _ => engine::Who::Claude }), if which == "gpt" { format!("\n\n{}", engine::GPT) } else { String::new() });
+            return println!("{}{}", engine::system(engine::MOST, "", match which.as_str() { "mind" => engine::Who::Mind, "gpt" => engine::Who::Gpt, "quick" => engine::Who::Quick, "quickmind" => engine::Who::QuickMind, "deep" => engine::Who::Deep, _ => engine::Who::Claude }), if which == "gpt" { format!("\n\n{}", engine::for_gpt()) } else { String::new() });
         }
         Some("names") => return quick::list(std::env::args().nth(2).and_then(|p| p.parse().ok()).unwrap_or(0)),
         _ => {}
     }
     if let Some(dir) = engine::rehearsal() {
         return rehearse(dir);
+    }
+    #[cfg(windows)]
+    if dock::runs() {
+        return;
     }
     let dir = engine::own_dir();
     let _ = std::fs::create_dir_all(dir.join("work"));
@@ -616,22 +546,7 @@ fn main() {
     let ((tx, rx), (thoughts, asked)) = (mpsc::channel(), mpsc::channel());
     let sh = shared(emit, dir, tx, thoughts);
 
-    let edit = Submenu::with_items("Edit", true, &[
-        &PredefinedMenuItem::undo(None), &PredefinedMenuItem::redo(None), &PredefinedMenuItem::separator(),
-        &PredefinedMenuItem::cut(None), &PredefinedMenuItem::copy(None), &PredefinedMenuItem::paste(None), &PredefinedMenuItem::select_all(None),
-    ]).expect("menu");
-    let app = Submenu::with_items("Dive", true, &[
-        &PredefinedMenuItem::about(None, None), &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("do-settings", "Settings…", true, Some(Accelerator::new(CMD_OR_CTRL, Key::Comma))), &MenuItem::with_id("do-stop", "Stop", true, Some(Accelerator::new(CMD_OR_CTRL | Modifiers::SHIFT, Key::Period))),
-        &MenuItem::with_id("do-report", "Report a Problem…", true, None), &PredefinedMenuItem::separator(), &PredefinedMenuItem::hide(None),
-        &PredefinedMenuItem::hide_others(None), &PredefinedMenuItem::separator(), &PredefinedMenuItem::quit(None),
-    ]).expect("menu");
-    let win = Submenu::with_items("Window", true, &[&PredefinedMenuItem::minimize(None), &PredefinedMenuItem::close_window(None)]).expect("menu");
-    let key = |id: &str, name: &str, k: Key| MenuItem::with_id(id, name, true, Some(Accelerator::new(CMD_OR_CTRL, k)));
-    let browse = Submenu::with_items("Browser", true, &[
-        &key("web-address", "Search or Open Address…", Key::KeyL), &key("web-reload", "Reload Page", Key::KeyR), &key("web-back", "Back", Key::BracketLeft), &key("web-forward", "Forward", Key::BracketRight),
-    ]).expect("menu");
-    Menu::with_items(&[&app, &edit, &browse, &win]).expect("menu").init_for_nsapp();
+    panel::menus();
     let p = Mutex::new(event_loop.create_proxy());
     web::connect(Box::new(move |d| drop(lock(&p).send_event(Ev::Web(d)))));
     let p = Mutex::new(event_loop.create_proxy());
@@ -655,7 +570,7 @@ fn main() {
         .expect("window");
 
     let screen_w = event_loop.primary_monitor().map_or(1440.0, |m| m.size().to_logical::<f64>(m.scale_factor()).width);
-    let island = WindowBuilder::new()
+    let island = panel::bare(WindowBuilder::new())
         .with_title("Dive island")
         .with_visible(false)
         .with_decorations(false)
@@ -663,18 +578,15 @@ fn main() {
         .with_always_on_top(true)
         .with_resizable(false)
         .with_visible_on_all_workspaces(true)
-        // The page draws its own shadows; the system's trails behind what moves.
-        .with_has_shadow(false)
         .with_inner_size(LogicalSize::new(MARK.0, MARK.1))
         .with_position(LogicalPosition::new((screen_w - MARK.0) / 2.0, TOP))
         .build(&event_loop)
         .expect("island");
-    float_over_everything(&island, None);
-    let _ = island.set_ignore_cursor_events(true);
+    panel::float_over_everything(&island, None);
+    panel::through(&island, true);
 
     let (sh1, p1) = (sh.clone(), event_loop.create_proxy());
-    let webview = WebViewBuilder::new()
-        .with_html(include_str!("../ui/index.html"))
+    let webview = panel::own(include_str!("../ui/index.html").into())
         .with_ipc_handler(move |r: Request<String>| {
             if let Ok(m) = serde_json::from_str::<Value>(r.body()) {
                 handle(&sh1, &p1, &m);
@@ -682,25 +594,25 @@ fn main() {
         })
         .build(&window)
         .expect("webview");
+    panel::keys(&webview, false);
     let (sh2, p2) = (sh.clone(), event_loop.create_proxy());
-    let isle = WebViewBuilder::new()
+    let isle = panel::own(page(include_str!("../ui/island.html")))
         .with_transparent(true)
         .with_accept_first_mouse(true)
-        .with_html(page(include_str!("../ui/island.html")))
         // WebKit pauses a page it thinks is hidden, and it can think so of this always-on-top window while it is on screen.
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_ipc_handler(move |r: Request<String>| {
             if let Ok(m) = serde_json::from_str::<Value>(r.body()) {
                 handle(&sh2, &p2, &m);
             }
-        })
-        .build(&island)
-        .expect("island view");
-    never_hidden(&isle);
-    resize(&island, &isle, ((screen_w - MARK.0) / 2.0, MARK.0, MARK.1));
+        });
+    let isle = panel::put(isle, &island).expect("island view");
+    panel::never_hidden(&isle);
+    panel::keys(&isle, false);
+    panel::resize(&island, &isle, ((screen_w - MARK.0) / 2.0, MARK.0, MARK.1));
 
     let (sx, sy, sw, shh) = mac::screen();
-    let layer = WindowBuilder::new()
+    let layer = panel::bare(WindowBuilder::new())
         .with_title("Dive screen layer")
         .with_visible(false)
         .with_decorations(false)
@@ -711,20 +623,17 @@ fn main() {
         .with_focused(false)
         // Left out of screenshots, so the AI sees the screen itself; showing it is for checking the layer.
         .with_content_protection(std::env::var_os("DIVE_SEE_LAYER").is_none())
-        // macOS would draw a shadow around every letter on it.
-        .with_has_shadow(false)
         .with_visible_on_all_workspaces(true)
         .with_inner_size(LogicalSize::new(sw, shh))
         .with_position(LogicalPosition::new(sx, sy))
         .build(&event_loop)
         .expect("screen layer");
-    let _ = layer.set_ignore_cursor_events(true);
-    float_over_everything(&layer, Some(1000));
+    panel::through(&layer, true);
+    panel::float_over_everything(&layer, Some(1000));
     let (sh3, p3) = (sh.clone(), event_loop.create_proxy());
-    let overlay = WebViewBuilder::new()
+    let overlay = panel::own(page(include_str!("../ui/overlay.html")))
         .with_transparent(true)
         .with_accept_first_mouse(true)
-        .with_html(page(include_str!("../ui/overlay.html")))
         .with_background_throttling(BackgroundThrottlingPolicy::Disabled)
         .with_ipc_handler(move |r: Request<String>| {
             // It also shows live things the AI wrote, which must not be able to speak for the user.
@@ -736,7 +645,7 @@ fn main() {
         })
         .build(&layer)
         .expect("screen layer view");
-    never_hidden(&overlay);
+    panel::never_hidden(&overlay);
 
     let p = Mutex::new(event_loop.create_proxy());
     let mut shortcuts = keys::Keys::new(move |name| drop(lock(&p).send_event(Ev::Pressed(name))));
@@ -749,6 +658,11 @@ fn main() {
     let p = Mutex::new(event_loop.create_proxy());
     field::connect(Box::new(move |on| drop(lock(&p).send_event(Ev::Lend(on)))));
     dock::connect(sh.clone());
+    #[cfg(windows)]
+    {
+        let p = Mutex::new(event_loop.create_proxy());
+        dock::tells(Box::new(move |what| drop(lock(&p).send_event(Ev::Menu(what.into())))));
+    }
 
     {
         if sh.local {
@@ -783,14 +697,14 @@ fn main() {
                 let _ = isle.evaluate_script(&js);
                 let _ = overlay.evaluate_script(&js);
             }
-            Event::UserEvent(Ev::Pass(pass)) => drop(layer.set_ignore_cursor_events(pass)),
-            Event::UserEvent(Ev::Through(pass)) => drop(island.set_ignore_cursor_events(pass)),
+            Event::UserEvent(Ev::Pass(pass)) => panel::through(&layer, pass),
+            Event::UserEvent(Ev::Through(pass)) => panel::through(&island, pass),
             Event::UserEvent(Ev::Fit(x, w, h)) => {
-                resize(&island, &isle, (x, w, h));
+                panel::resize(&island, &isle, (x, w, h));
                 // In the middle of the screen it would cover what the AI has to see.
                 let center = prefs::is(&sh, "replies", "center");
                 if std::mem::replace(&mut unseen, center) != center {
-                    island.set_content_protection(center);
+                    panel::unseen(&island, center);
                 }
             }
             Event::UserEvent(Ev::Pressed(name)) => {
@@ -804,11 +718,11 @@ fn main() {
                 }
             }
             Event::UserEvent(Ev::Shortcut(name, v)) => {
-                let r = if keys::fits(&v) { shortcuts.set(&name, &v) } else { Err("Use Control, Option or Command with one more key".into()) };
+                let r = if keys::fits(&v) { shortcuts.set(&name, &v) } else { Err(if cfg!(windows) { "Use Ctrl, Alt or Win with one more key" } else { "Use Control, Option or Command with one more key" }.into()) };
                 let text = match r {
                     Ok(()) => {
                         prefs::change(&sh, &name, &v);
-                        if keys::systems(&v) { format!("macOS uses {} too. If it does nothing here, choose another.", keys::said(&v)) } else { String::new() }
+                        if keys::systems(&v) { format!("{} uses {} too. If it does nothing here, choose another.", here::OS, keys::said(&v)) } else { String::new() }
                     }
                     Err(e) => e + ".",
                 };
@@ -833,6 +747,16 @@ fn main() {
                 "do-logo" => {
                     prefs::change(&sh, "logo", if prefs::is(&sh, "logo", "hidden") { "shown" } else { "hidden" });
                 }
+                #[cfg(windows)]
+                "do-open" => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                }
+                #[cfg(windows)]
+                "do-fit" => panel::again(&island, &isle, &layer),
+                #[cfg(windows)]
+                "do-quit" => *flow = ControlFlow::Exit,
                 "do-settings" | "do-report" => {
                     window.set_visible(true);
                     window.set_focus();
@@ -844,7 +768,7 @@ fn main() {
                 if on {
                     let _ = isle.evaluate_script("dive({t:'lent',on:true})");
                 }
-                keyboard(&island, &isle, !on);
+                panel::keyboard(&island, &isle, !on);
                 field::handed(on);
                 if !on {
                     let _ = isle.evaluate_script("dive({t:'lent',on:false})");
@@ -869,13 +793,15 @@ fn main() {
             Event::Reopen { .. } => {
                 window.set_visible(true);
                 window.set_focus();
-                island.set_visible(true);
+                panel::show(&island);
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if window_id == window.id() => window.set_visible(false),
             Event::LoopDestroyed => {
                 sh.deafen();
                 let _ = record::stop();
                 engine::end_started();
+                #[cfg(windows)]
+                dock::gone();
             }
             _ => {}
         }

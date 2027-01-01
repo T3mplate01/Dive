@@ -203,7 +203,7 @@ fn begin(into: Option<String>, keeps: bool) -> Result<String, String> {
         return Ok("Captions on".into());
     }
     if !crate::mac::access().0 {
-        return Err("I may not hear what your Mac plays yet. Allow Dive under System Settings, Privacy & Security, Screen Recording".into());
+        return Err(if cfg!(windows) { "I can't hear what your PC plays yet" } else { "I may not hear what your Mac plays yet. Allow Dive under System Settings, Privacy & Security, Screen Recording" }.into());
     }
     let ear = EAR.get_or_init(Second::default);
     if !ear.ready() {

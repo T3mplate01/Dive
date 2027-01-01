@@ -5,6 +5,9 @@ use crate::{ax, gate, later, mac, memory, paint, scribe};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(windows)]
+use crate::pipe::{UnixListener, UnixStream};
+#[cfg(target_os = "macos")]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::{Condvar, Mutex};
@@ -20,7 +23,7 @@ fn still_ms(sh: &Shared) -> u64 {
     }
 }
 // Where the cursor rests: under the logo at the top middle.
-const HOME_Y: f64 = 64.0;
+const HOME_Y: f64 = crate::panel::TOP + 26.0;
 // How far the middle of the logo is from the side of the screen, in a corner.
 const CORNER: f64 = 38.0;
 
@@ -61,6 +64,7 @@ pub fn serve(sh: std::sync::Arc<Shared>) {
         Ok(l) => l,
         Err(e) => return sh.log(format!("Dive's own cursor is off: {e}")),
     };
+    #[cfg(target_os = "macos")]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
@@ -142,7 +146,10 @@ fn card(sh: &Shared, bg: &str, fg: &str) {
 static REPEATS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 static REPEATED: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "macos")]
 pub const CAN: [&str; 13] = ["click", "move_mouse", "drag", "scroll", "type_text", "press_keys", "open", "browser", "media", "volume", "shell", "applescript", "run_shortcut"];
+#[cfg(windows)]
+pub const CAN: [&str; 12] = ["click", "move_mouse", "drag", "scroll", "type_text", "press_keys", "open", "browser", "media", "volume", "shell", "run_shortcut"];
 
 fn repeat(sh: &std::sync::Arc<Shared>, m: &Value) -> Result<String, String> {
     let steps: Vec<(String, Value)> = m["steps"].as_array().into_iter().flatten().map(|s| (s["tool"].as_str().unwrap_or("").to_string(), s["args"].clone())).collect();

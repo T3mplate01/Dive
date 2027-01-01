@@ -22,6 +22,7 @@ pub fn open() -> bool {
 }
 
 // Only then may a window without a title bar get the keyboard.
+#[cfg(any(target_os = "macos", test))]
 pub fn types() -> bool {
     open() && !LENT.load(SeqCst)
 }

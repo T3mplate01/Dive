@@ -1,11 +1,22 @@
 // Finds words and letters in a picture of the screen, and works out their pixels in another color.
-use crate::face::{Obj, Rect, objc_autoreleasePoolPop, objc_autoreleasePoolPush, objc_getClass, objc_msgSend, sel_registerName};
+use crate::face::Rect;
+#[cfg(target_os = "macos")]
+use crate::face::{Obj, objc_autoreleasePoolPop, objc_autoreleasePoolPush, objc_getClass, objc_msgSend, sel_registerName};
+#[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString, c_char};
 use std::ops::Range;
+#[cfg(target_os = "macos")]
 use std::path::Path;
+
+#[cfg(windows)]
+#[path = "win/ink.rs"]
+mod system;
+#[cfg(windows)]
+pub use system::{Picture, words, xml_error};
 
 pub type Rgb = [f64; 3];
 
+#[cfg(target_os = "macos")]
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     static kCGColorSpaceSRGB: Obj;
@@ -23,6 +34,7 @@ unsafe extern "C" {
     fn CGContextDrawImage(context: Obj, rect: Rect, image: Obj);
 }
 
+#[cfg(target_os = "macos")]
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     fn CGImageSourceCreateWithData(data: Obj, options: Obj) -> Obj;
@@ -32,6 +44,7 @@ unsafe extern "C" {
     fn CGImageDestinationFinalize(destination: Obj) -> bool;
 }
 
+#[cfg(target_os = "macos")]
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRetain(v: Obj) -> Obj;
@@ -43,11 +56,14 @@ unsafe extern "C" {
     fn CFDataGetLength(data: Obj) -> isize;
 }
 
+#[cfg(target_os = "macos")]
 const NONE: Obj = std::ptr::null_mut();
 // Red, green, blue and alpha, a byte each.
+#[cfg(target_os = "macos")]
 const RGBA: u32 = 1;
 
 // A picture's pixels, in its own color space, so what is painted over the screen matches it exactly.
+#[cfg(target_os = "macos")]
 pub struct Picture {
     pub w: usize,
     pub h: usize,
@@ -57,9 +73,12 @@ pub struct Picture {
 }
 
 // The two Core Graphics objects inside are never changed after they are made.
+#[cfg(target_os = "macos")]
 unsafe impl Send for Picture {}
+#[cfg(target_os = "macos")]
 unsafe impl Sync for Picture {}
 
+#[cfg(target_os = "macos")]
 impl Drop for Picture {
     fn drop(&mut self) {
         unsafe {
@@ -69,6 +88,7 @@ impl Drop for Picture {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Picture {
     pub fn open(path: &Path) -> Option<Self> {
         Self::from(&std::fs::read(path).ok()?)
@@ -204,7 +224,9 @@ impl Picture {
     pub fn png(&self) -> Option<Vec<u8>> {
         unsafe { saved(self.image, c"public.png") }
     }
+}
 
+impl Picture {
     // An area as one number, to tell whether anything in it changed.
     pub fn fingerprint(&self, [x, y, w, h]: [f64; 4]) -> u64 {
         let within = |v: f64, most: usize| (v.max(0.0) as usize).min(most);
@@ -318,6 +340,7 @@ impl Canvas {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Patch {
     pub fn png(&self, like: &Picture) -> Option<Vec<u8>> {
         let mut px = self.px.clone();
@@ -335,6 +358,7 @@ impl Patch {
     }
 }
 
+#[cfg(target_os = "macos")]
 unsafe fn saved(image: Obj, kind: &CStr) -> Option<Vec<u8>> {
     unsafe {
         let (data, kind) = (CFDataCreateMutable(NONE, 0), CFStringCreateWithCString(NONE, kind.as_ptr(), 0x0800_0100));
@@ -358,6 +382,7 @@ pub struct Word {
 
 // The words macOS reads in a picture, in reading order. Careful reading gets code and small print right;
 // quick reading makes slips there, but needs no preparation.
+#[cfg(target_os = "macos")]
 pub fn words(p: &Picture, careful: bool) -> Vec<Word> {
     let mut all = Vec::new();
     unsafe {
@@ -1065,6 +1090,7 @@ pub fn color(v: &str) -> Option<Paint> {
     NAMES.iter().find(|(n, _)| *n == v).map(|(_, c)| of(*c))
 }
 
+#[cfg(target_os = "macos")]
 pub fn xml_error(text: &str) -> Option<String> {
     let Ok(raw_text) = CString::new(text) else { return Some("It holds a character that is not allowed".into()) };
     unsafe {
@@ -1094,6 +1120,8 @@ pub fn xml_error(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    use std::path::Path;
 
     fn word(text: &str, line: usize) -> Word {
         Word { text: text.into(), line, at: Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 } }

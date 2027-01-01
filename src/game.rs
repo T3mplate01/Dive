@@ -319,9 +319,13 @@ fn around(showing: bool, tool: &str, what: &str) -> bool {
     let has = |all: &[&str]| all.iter().any(|w| t.contains(w));
     if tool == "press_keys" {
         let keys: Vec<&str> = t.split('+').map(str::trim).collect();
+        if cfg!(windows) {
+            return showing && (keys.iter().any(|k| ["printscreen", "prtsc", "prtscn"].contains(k)) || keys.contains(&"shift") && keys.contains(&"s") && ["win", "windows"].iter().any(|k| keys.contains(k)));
+        }
         return showing && keys.contains(&"shift") && ["cmd", "command"].iter().any(|k| keys.contains(k)) && ["3", "4", "5"].iter().any(|k| keys.contains(k));
     }
-    let fetches = has(&SITES) && has(&["curl", "wget", "python", "node ", "ruby", "perl", "javascript"]);
+    let fetches = has(&SITES) && has(&["curl", "wget", "python", "node ", "ruby", "perl", "javascript"])
+        || cfg!(windows) && has(&SITES) && t.split(|c: char| !c.is_alphanumeric() && c != '-').any(|w| ["invoke-webrequest", "invoke-restmethod", "iwr", "irm", "webclient", "httpclient"].contains(&w));
     let asks = has(&["javascript", "url of", "title of", "name of", "text of", "source of", "contents", "ui element", "static text"]);
     fetches || showing && asks && (t.contains("system events") || quick::BROWSERS.iter().any(|b| t.contains(&format!("\"{b}"))))
 }
@@ -443,7 +447,8 @@ mod tests {
         assert!(around(true, "applescript", title) && !around(false, "applescript", title));
         assert!(around(true, "shell", "osascript -e 'tell application \"System Events\" to get name of windows of process 1'"));
         assert!(around(false, "shell", "curl -s https://lichess.org/api/user/someone") && !around(true, "shell", "open https://lichess.org") && !around(true, "shell", "ls ~/Desktop"));
-        assert!(around(true, "press_keys", "cmd+shift+4") && !around(false, "press_keys", "cmd+shift+4") && !around(true, "press_keys", "cmd+shift+t") && !around(true, "press_keys", "3"));
+        let shot = if cfg!(windows) { "win+shift+s" } else { "cmd+shift+4" };
+        assert!(around(true, "press_keys", shot) && !around(false, "press_keys", shot) && !around(true, "press_keys", "cmd+shift+t") && !around(true, "press_keys", "3"));
         assert!(!around(true, "applescript", "tell application \"Spotify\" to get name of current track"));
         assert!(page("https://lichess.org/game/mTkEbJjR").is_err() && page("https://www.chess.com/game/live/12").is_err() && page("https://www.chess.com/news").is_ok());
     }

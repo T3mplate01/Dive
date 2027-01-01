@@ -1,7 +1,6 @@
-use crate::engine::{Config, LONGEST, STOPPED, Who, b64, cmd, end_tree, home, lock, patience, system};
+use crate::engine::{Config, LONGEST, STOPPED, Who, apart, b64, cmd, end_tree, home, lock, patience, system};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -79,7 +78,7 @@ impl Claude {
         c.env("CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING", "1");
         c.current_dir(work)
             .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages"])
-            .args(["--model", &cfg.claude_model, "--effort", if cfg.effort == "none" { "low" } else { &cfg.effort }, "--system-prompt", &system(cfg.words, &cfg.theirs(), who), "--setting-sources", "project", "--no-session-persistence"])
+            .args(["--model", &cfg.claude_model, "--effort", if cfg.effort == "none" { "low" } else { &cfg.effort }]).args(told(work, system(cfg.words, &cfg.theirs(), who))?).args(["--setting-sources", "project", "--no-session-persistence"])
             .args(["--disable-slash-commands", "--strict-mcp-config", "--mcp-config", &mcp_config(mind), "--add-dir"])
             .arg(work)
             // The hands write down all they do: with anything to call, they often began with a call that did nothing.
@@ -301,6 +300,24 @@ impl Drop for Claude {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn told(_work: &Path, all: String) -> Result<[String; 2], String> {
+    Ok(["--system-prompt".into(), all])
+}
+
+// Windows starts nothing with more than 32,767 letters after its name.
+#[cfg(windows)]
+fn told(work: &Path, all: String) -> Result<[String; 2], String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    all.hash(&mut h);
+    let file = work.join(format!("told-{:x}.txt", h.finish()));
+    if !file.is_file() {
+        std::fs::write(&file, all).map_err(|e| e.to_string())?;
+    }
+    Ok(["--system-prompt-file".into(), file.display().to_string()])
+}
+
 fn me() -> String {
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "dive".into())
 }
@@ -369,7 +386,7 @@ pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: 
     if let Some(sh) = crate::aside::APP.get() {
         crate::local::status(sh, if jpegs.is_empty() { "Sending context to ChatGPT" } else { "Sending images to ChatGPT" });
     }
-    let mut child = c.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not start ChatGPT: {e}"))?;
+    let mut child = apart(&mut c).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not start ChatGPT: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(prompt.as_bytes());
     }

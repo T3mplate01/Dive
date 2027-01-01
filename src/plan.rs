@@ -90,9 +90,9 @@ fn spelled(step: &Value) -> Vec<Value> {
         s["args"][k] = v;
         vec![s]
     };
-    let calendar = |script: Option<String>, did: &str| script.map_or_else(|| step(verb, json!({})), |s| step("applescript", json!({ "script": s, "said": did })));
+    let calendar = |script: Option<String>, did: &str| script.map_or_else(|| step(verb, json!({})), |s| step(events::BY[0], json!({ events::BY[1]: s, "said": did })));
     match verb {
-        "open" if name.starts_with(['/', '~']) => vec![step("open", json!({ "path": name }))],
+        "open" if name.starts_with(['/', '~']) || cfg!(windows) && name.get(1..3).is_some_and(|d| d == ":\\" || d == ":/") => vec![step("open", json!({ "path": name }))],
         "open" if name.starts_with("settings ") => vec![step("open", json!({ "settings": name["settings ".len()..].trim() }))],
         "open" if inside(name).is_some_and(|(page, _)| page.contains("://") || crate::web::address(page).is_some()) => {
             let (page, app) = inside(name).unwrap_or_default();
@@ -1099,7 +1099,10 @@ mod tests {
             ("record start", "record", json!({ "do": "start" })),
             ("files shred ~/a", "files", json!({ "unread": "shred ~/a" })),
         ] {
-            assert_eq!(spelled(&json!(short)), [json!({ "tool": tool, "args": args })], "{short}");
+            // A browser that is there on every computer Dive runs on.
+            let here = |t: &str| if cfg!(windows) { t.replace("Safari", "Microsoft Edge") } else { t.into() };
+            let args: Value = serde_json::from_str(&here(&args.to_string())).unwrap();
+            assert_eq!(spelled(&json!(here(short))), [json!({ "tool": tool, "args": args })], "{short}");
         }
     }
 

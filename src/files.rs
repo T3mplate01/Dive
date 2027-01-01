@@ -1,5 +1,5 @@
 // The user's files: sorting, renaming, gathering, packing and reading them. Whatever is moved here can be put back.
-use crate::engine::{cmd, home, lock, own_dir, run};
+use crate::engine::{home, lock, own_dir};
 use crate::mac;
 use crate::pick;
 use serde_json::{Value, json};
@@ -8,6 +8,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+#[cfg_attr(windows, path = "win/files.rs")]
+mod system;
+pub use system::{copy as duplicate, veiled};
+#[cfg(windows)]
+pub fn discard(p: &Path) -> Result<(), String> {
+    system::trash(&[p.to_path_buf()])
+}
+#[cfg(windows)]
+pub use system::pictured;
 
 const MANY: usize = 3000;
 const PART: usize = 7000;
@@ -45,7 +55,7 @@ fn ending(p: &Path) -> String {
 }
 
 pub fn short(p: &Path) -> String {
-    p.strip_prefix(home()).map_or_else(|_| p.display().to_string(), |r| format!("~/{}", r.display()))
+    p.strip_prefix(home()).map_or_else(|_| p.display().to_string(), |r| format!("~{}{}", std::path::MAIN_SEPARATOR, r.display()))
 }
 
 fn hidden(p: &Path) -> bool {
@@ -54,9 +64,7 @@ fn hidden(p: &Path) -> bool {
 
 // What macOS and the apps keep for themselves, and the home folder as a whole, stay as they are.
 fn own(p: &Path) -> Result<&Path, String> {
-    let home = home();
-    let theirs = p.starts_with(&home) && p != home && !p.starts_with(home.join("Library")) || p.starts_with("/Volumes") && p.components().count() > 3 || ["/tmp", "/private/tmp", "/private/var/folders", "/var/folders"].iter().any(|t| p.starts_with(t) && p != Path::new(t));
-    if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !theirs || hidden(p) {
+    if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !system::theirs(p, &home()) || hidden(p) {
         return Err(format!("Not done: {} is not one of the user's own folders", p.display()));
     }
     Ok(p)
@@ -80,7 +88,7 @@ pub fn free(p: &Path) -> PathBuf {
 }
 
 fn loose(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut all: Vec<PathBuf> = fs::read_dir(dir).map_err(|e| format!("Could not open {}: {e}", short(dir)))?.flatten().map(|e| e.path()).filter(|p| !name(p).starts_with('.') && p.is_file()).collect();
+    let mut all: Vec<PathBuf> = fs::read_dir(dir).map_err(|e| format!("Could not open {}: {e}", short(dir)))?.flatten().map(|e| e.path()).filter(|p| !name(p).starts_with('.') && p.is_file() && !system::veiled(p)).collect();
     const HALF: [&str; 5] = ["crdownload", "download", "part", "partial", "opdownload"];
     all.retain(|p| !HALF.contains(&ending(p).as_str()));
     all.sort_by_key(|p| name(p).to_lowercase());
@@ -128,12 +136,7 @@ fn kind(p: &Path) -> &'static str {
 
 // Year, month and day of when each file was last changed, in the user's own time.
 fn days(all: &[PathBuf]) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for some in all.chunks(500) {
-        let mut c = cmd("/usr/bin/stat");
-        c.args(["-f", "%Sm", "-t", "%Y-%m-%d"]).args(some);
-        out.extend(run(c, None, Duration::from_secs(20))?.lines().map(String::from));
-    }
+    let out = system::days(all)?;
     if out.len() == all.len() { Ok(out) } else { Err("Could not see when these files were changed".into()) }
 }
 
@@ -189,9 +192,8 @@ fn stopped() -> bool {
 fn shift(from: &Path, to: &Path) -> std::io::Result<()> {
     match fs::rename(from, to) {
         // To another disk it is a copy, and the first one goes only once the second is whole.
-        Err(e) if e.raw_os_error() == Some(18) => {
-            let ok = std::process::Command::new("/bin/cp").arg("-pR").arg(from).arg(to).status()?.success();
-            if !ok {
+        Err(e) if system::elsewhere(&e, from, to) => {
+            if !system::copy("-pR", from, to)? {
                 let _ = if to.is_dir() { fs::remove_dir_all(to) } else { fs::remove_file(to) };
                 return Err(e);
             }
@@ -293,7 +295,7 @@ fn sort(a: &Value) -> Result<String, String> {
                 other => return Err(format!("Unknown by: {other}. Use kind, day, month, year, letter, or give groups")),
             },
         };
-        let Some(to) = to.map(|t| t.replace(['/', ':'], "-")).filter(|t| !t.is_empty() && !t.starts_with('.')) else { continue };
+        let Some(to) = to.map(|t| proper(&t)).filter(|t| !t.is_empty() && !t.starts_with('.')) else { continue };
         *count.entry(to.clone()).or_default() += 1;
         let destination = dir.join(to);
         if destination.is_symlink() {
@@ -322,7 +324,7 @@ fn rename(a: &Value) -> Result<String, String> {
     let all = if a["names"].is_object() {
         let dir = s(a, "folder").map(mac::expand);
         a["names"].as_object().into_iter().flatten().map(|(f, t)| {
-            let p = if f.starts_with(['/', '~']) { mac::expand(f) } else { dir.clone().ok_or("Give the folder these files are in")?.join(f) };
+            let p = if f.starts_with('~') || Path::new(f).is_absolute() { mac::expand(f) } else { dir.clone().ok_or("Give the folder these files are in")?.join(f) };
             if !p.exists() {
                 return Err(format!("Not there: {}", p.display()));
             }
@@ -351,7 +353,7 @@ fn rename(a: &Value) -> Result<String, String> {
     };
     let mut plan = Vec::new();
     for (p, to) in all {
-        let to = to.trim().replace(['/', ':'], "-");
+        let to = proper(to.trim());
         if to.is_empty() || to.starts_with('.') {
             return Err(format!("{} would get no proper name", name(&p)));
         }
@@ -365,6 +367,11 @@ fn rename(a: &Value) -> Result<String, String> {
     let n = plan.len();
     move_all("renaming", in_turn(plan))?;
     Ok(format!("Renamed {n} files{example}"))
+}
+
+// Without what cannot be in a name.
+fn proper(t: &str) -> String {
+    t.replace(system::UNFIT, "-")
 }
 
 // One may take the name that another is about to give up, so that one goes first. Two that swap names go by a third.
@@ -393,6 +400,9 @@ fn walk(dir: &Path, until: Instant, each: &mut dyn FnMut(&Path, &fs::Metadata)) 
             return false;
         }
         let Ok(m) = fs::symlink_metadata(&p) else { continue };
+        if system::veiled(&p) {
+            continue;
+        }
         if m.is_dir() && !name(&p).starts_with('.') && !["node_modules", "target"].contains(&name(&p).as_str()) && !packed(&p) {
             if !walk(&p, until, each) {
                 return false;
@@ -410,10 +420,9 @@ fn packed(p: &Path) -> bool {
 }
 
 fn weight(p: &Path, until: Instant) -> u64 {
-    use std::os::unix::fs::MetadataExt;
     let Ok(m) = fs::symlink_metadata(p) else { return 0 };
     if !m.is_dir() {
-        return m.blocks() * 512;
+        return system::takes(&m);
     }
     fs::read_dir(p).into_iter().flatten().flatten().take_while(|_| Instant::now() < until).map(|e| weight(&e.path(), until)).sum()
 }
@@ -443,10 +452,8 @@ fn gather(a: &Value) -> Result<String, String> {
     let young = |m: &fs::Metadata| since.is_none_or(|d| m.modified().ok().and_then(|t| t.elapsed().ok()).is_none_or(|e| e <= d));
     for dir in &places {
         if let Some(words) = holds {
-            let mut c = cmd("mdfind");
-            c.arg("-onlyin").arg(dir).arg(format!("kMDItemTextContent == \"*{}*\"cd", words.replace(['"', '\\', '*'], " ").trim()));
-            let hits = run(c, None, Duration::from_secs(20))?;
-            found.extend(hits.lines().map(PathBuf::from).filter(|p| p.is_file() && !hidden(p) && by.is_none_or(|m| any(&name(p), m)) && fs::metadata(p).is_ok_and(|m| young(&m))));
+            let hits = system::holding(dir, words.replace(['"', '\\', '*'], " ").trim())?;
+            found.extend(hits.into_iter().filter(|p| p.is_file() && !hidden(p) && by.is_none_or(|m| any(&name(p), m)) && fs::metadata(p).is_ok_and(|m| young(&m))));
         } else if !walk(dir, until, &mut |p, m| if m.is_file() && by.is_none_or(|b| any(&name(p), b)) && young(m) { found.push(p.to_path_buf()) }) {
             return Err(if stopped() { STOPPED.into() } else { format!("{} is too large to go through; name a smaller folder", short(dir)) });
         }
@@ -494,13 +501,7 @@ fn zip(a: &Value) -> Result<String, String> {
         pick::copy(&all, &d)?;
         d
     };
-    let mut c = cmd("ditto");
-    c.args(["-c", "-k", "--sequesterRsrc"]);
-    if all.len() == 1 && src.is_dir() {
-        c.arg("--keepParent");
-    }
-    c.arg(&src).arg(&to);
-    run(c, None, Duration::from_secs(600)).inspect_err(|_| drop(fs::remove_file(&to))).map_err(|e| format!("Could not zip it: {e}"))?;
+    system::pack(&src, all.len() == 1 && src.is_dir(), &to).inspect_err(|_| drop(fs::remove_file(&to))).map_err(|e| format!("Could not zip it: {e}"))?;
     Ok(format!("Zipped {} in {}, {}", if all.len() == 1 { name(first) } else { format!("{} files", all.len()) }, short(&to), size(fs::metadata(&to).map_or(0, |m| m.len()))))
 }
 
@@ -551,13 +552,7 @@ fn unzip(a: &Value) -> Result<String, String> {
         let to = free(&s(a, "into").map_or_else(|| p.with_file_name(&stem), |d| mac::expand(d).join(&stem)));
         own(&to)?;
         fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-        let mut c = if ending(&p) == "zip" { cmd("ditto") } else { cmd("tar") };
-        if ending(&p) == "zip" {
-            c.args(["-x", "-k"]).arg(&p).arg(&to);
-        } else {
-            c.arg("-xf").arg(&p).arg("-C").arg(&to);
-        }
-        run(c, None, Duration::from_secs(600)).inspect_err(|_| drop(fs::remove_dir_all(&to))).map_err(|e| format!("Could not unpack {}: {e}", name(&p)))?;
+        system::unpack(&p, &to).inspect_err(|_| drop(fs::remove_dir_all(&to))).map_err(|e| format!("Could not unpack {}: {e}", name(&p)))?;
         // A folder with only one folder in it is one too many.
         let inside: Vec<PathBuf> = fs::read_dir(&to).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| name(p) != "__MACOSX").collect();
         let at = match inside.as_slice() {
@@ -608,39 +603,15 @@ fn big(a: &Value) -> Result<String, String> {
 fn leftovers(a: &Value) -> Result<String, String> {
     let app = s(a, "app").ok_or("Of which app?")?;
     let there = mac::find_app(app);
-    let id = there.as_ref().map(|(_, p)| {
-        let mut c = cmd("defaults");
-        c.arg("read").arg(p.join("Contents/Info")).arg("CFBundleIdentifier");
-        run(c, None, Duration::from_secs(5)).unwrap_or_default().trim().to_lowercase()
-    });
-    let all = traces(&home().join("Library"), app, id.as_deref().unwrap_or(""));
+    let all = system::traces_of(app, there.as_ref().map(|(_, p)| p.as_path()));
     let until = Instant::now() + Duration::from_secs(20);
     let lines: Vec<String> = all.iter().map(|p| format!("{} {}", size(weight(p, until)), short(p))).collect();
     let still = there.map_or_else(|| format!("{app} is not installed any more."), |(n, p)| format!("{n} is still installed, in {}.", short(&p)));
-    Ok(if lines.is_empty() { format!("{still} It left nothing behind in the user's Library.") } else { format!("{still} What it keeps:\n{}", lines.join("\n")) })
-}
-
-fn traces(library: &Path, app: &str, id: &str) -> Vec<PathBuf> {
-    const PLACES: [&str; 12] = ["Application Support", "Caches", "Preferences", "Logs", "Containers", "Group Containers", "Saved Application State", "HTTPStorages", "WebKit", "LaunchAgents", "Application Scripts", "Cookies"];
-    let bare = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
-    let want = bare(app);
-    let mut all = Vec::new();
-    for p in PLACES.iter().flat_map(|d| fs::read_dir(library.join(d)).into_iter().flatten().flatten()).map(|e| e.path()) {
-        let n = name(&p).to_lowercase();
-        let part = |t: &str| t.split('.').any(|x| bare(x) == want);
-        // What Apple's own are called says nothing about another maker's app.
-        if want.len() > 2 && !n.starts_with("com.apple.") && (bare(&n) == want || part(&n)) || !id.is_empty() && (n == id || n.starts_with(&format!("{id}."))) {
-            all.push(p);
-        }
-    }
-    all.sort();
-    all
+    Ok(if lines.is_empty() { format!("{still} It left nothing behind in {}.", system::KEEPS) } else { format!("{still} What it keeps:\n{}", lines.join("\n")) })
 }
 
 fn keep(a: &Value) -> Result<String, String> {
-    let mut c = cmd("date");
-    c.arg("+%Y-%m-%d %H.%M");
-    let now = run(c, None, Duration::from_secs(5)).unwrap_or_default().trim().to_string();
+    let now = crate::engine::date(None, "%Y-%m-%d %H.%M");
     let mut told = Vec::new();
     let all: Vec<PathBuf> = if a["files"].is_array() { a["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(mac::expand).collect() } else { whole(a)? };
     for p in all {
@@ -649,7 +620,7 @@ fn keep(a: &Value) -> Result<String, String> {
         }
         let (stem, end) = if p.is_dir() { (name(&p), String::new()) } else { (p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default()) };
         let to = free(&p.with_file_name(format!("{stem} (copy {now}){end}")));
-        let ok = std::process::Command::new("/bin/cp").arg("-cpR").arg(&p).arg(&to).status().is_ok_and(|s| s.success());
+        let ok = system::copy("-cpR", &p, &to).unwrap_or(false);
         ok.then_some(()).ok_or(format!("Could not copy {}", name(&p)))?;
         told.push(short(&to));
     }
@@ -657,7 +628,6 @@ fn keep(a: &Value) -> Result<String, String> {
 }
 
 fn heap(a: &Value) -> Result<Vec<PathBuf>, String> {
-    let library = home().join("Library");
     let all: Vec<PathBuf> = if a["files"].is_array() { a["files"].as_array().into_iter().flatten().filter_map(Value::as_str).map(mac::expand).collect() } else { whole(a)? };
     if all.is_empty() {
         return Err("Give files".into());
@@ -666,10 +636,8 @@ fn heap(a: &Value) -> Result<Vec<PathBuf>, String> {
         if fs::symlink_metadata(p).is_err() {
             return Err(format!("Not there: {}", p.display()));
         }
-        // What an app left behind is named one by one, never a whole part of the Library.
-        let left = p.strip_prefix(&library).is_ok_and(|r| r.components().count() == 2);
-        let top = p.parent() == Some(&home()) && ["Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", "Applications"].contains(&name(p).as_str());
-        if top || !left && own(p).is_err() && !(p.starts_with("/Applications") && ending(p) == "app") {
+        let top = p.parent() == Some(&home()) && system::TOPS.contains(&name(p).as_str());
+        if top || !system::left(p) && own(p).is_err() && !system::app(p) {
             return Err(format!("Not done: {} is not one of the user's own files", p.display()));
         }
     }
@@ -681,26 +649,15 @@ pub fn how_many(a: &Value) -> usize {
     let until = Instant::now() + Duration::from_secs(5);
     heap(a).unwrap_or_default().iter().map(|p| {
         let mut n = 0;
-        if p.is_dir() && !packed(p) && !p.starts_with(home().join("Library")) { walk(p, until, &mut |_, _| n += 1); } else { n = 1; }
+        if p.is_dir() && !packed(p) && !p.starts_with(system::library()) { walk(p, until, &mut |_, _| n += 1); } else { n = 1; }
         n.max(1)
     }).sum()
 }
 
 fn trash(a: &Value) -> Result<String, String> {
     let all = heap(a)?;
-    let mut c = cmd("/usr/bin/trash");
-    c.args(&all);
-    run(c, None, Duration::from_secs(120)).map_err(|e| format!("Could not put it in the Trash: {e}"))?;
-    Ok(format!("Put in the Trash: {}", some(&all)))
-}
-
-const PDF: &str = include_str!("js/pdf.js");
-const TEXT: &str = "ObjC.import('PDFKit');function run(a){const d=$.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(a[0]));if(d.isNil()||d.isLocked)throw new Error('locked or damaged');return d.pageCount+'\\n'+(d.string.js||'')}";
-
-fn script(js: &str) -> std::process::Command {
-    let mut c = cmd("osascript");
-    c.args(["-l", "JavaScript", "-e", js]);
-    c
+    system::trash(&all).map_err(|e| format!("Could not put it in the {}: {e}", system::BIN))?;
+    Ok(format!("Put in the {}: {}", system::BIN, some(&all)))
 }
 
 fn pdf(a: &Value) -> Result<String, String> {
@@ -712,16 +669,8 @@ fn pdf(a: &Value) -> Result<String, String> {
         fs::create_dir_all(d).map_err(|e| e.to_string())?;
     }
     let (to, hold) = (free(&to), Hold::new()?);
-    let mut c = script(PDF);
-    c.arg(&to).arg(hold.0.join("part.pdf")).args(&all);
-    let pages = run(c, None, Duration::from_secs(180)).map_err(|e| format!("Could not make the PDF: {}", e.lines().last().unwrap_or("")))?;
+    let pages = system::bind(&to, &hold.0.join("part.pdf"), &all).map_err(|e| format!("Could not make the PDF: {}", e.lines().last().unwrap_or("")))?;
     Ok(format!("Made {}, {} pages", short(&to), pages.trim()))
-}
-
-fn part(zip: &Path, inner: &str) -> String {
-    let mut c = cmd("unzip");
-    c.arg("-p").arg(zip).arg(inner);
-    run(c, None, Duration::from_secs(30)).unwrap_or_default()
 }
 
 fn plain(xml: &str) -> String {
@@ -785,9 +734,7 @@ fn sheet(xml: &str, shared: &[String]) -> String {
 }
 
 fn numbered(zip: &Path, folder: &str) -> Vec<String> {
-    let mut c = cmd("unzip");
-    c.arg("-Z1").arg(zip);
-    let all = run(c, None, Duration::from_secs(30)).unwrap_or_default();
+    let all = system::inside(zip);
     let number = |n: &str| n.chars().filter(char::is_ascii_digit).collect::<String>().parse::<u32>().unwrap_or(0);
     let mut all: Vec<String> = all.lines().filter(|l| l.strip_prefix(folder).is_some_and(|r| r.ends_with(".xml") && !r.contains('/'))).map(String::from).collect();
     all.sort_by_key(|n| number(n));
@@ -801,9 +748,7 @@ pub fn text(p: &Path) -> Result<String, String> {
     }
     Ok(match ending(p).as_str() {
         "pdf" => {
-            let mut c = script(TEXT);
-            c.arg(p);
-            let all = run(c, None, Duration::from_secs(60)).map_err(|_| format!("{} is locked or damaged", name(p)))?;
+            let all = system::paper(p).map_err(|_| format!("{} is locked or damaged", name(p)))?;
             let (pages, text) = all.split_once('\n').unwrap_or((&all, ""));
             if text.trim().is_empty() {
                 return Err(format!("{} has {pages} pages that are only pictures of text. Open it and look at the screen", name(p)));
@@ -811,18 +756,16 @@ pub fn text(p: &Path) -> Result<String, String> {
             text.to_string()
         }
         "doc" | "docx" | "rtf" | "rtfd" | "odt" | "html" | "htm" | "webarchive" | "wordml" => {
-            let mut c = cmd("textutil");
-            c.args(["-convert", "txt", "-stdout"]).arg(p);
-            run(c, None, Duration::from_secs(60)).map_err(|e| format!("Could not read {}: {e}", name(p)))?
+            system::document(p).map_err(|e| format!("Could not read {}: {e}", name(p)))?
         }
         "xlsx" | "xlsm" => {
-            let shared: Vec<String> = tags(&part(p, "xl/sharedStrings.xml"), "si").iter().map(|x| tags(x.1, "t").iter().map(|t| plain(t.1)).collect()).collect();
-            let book = part(p, "xl/workbook.xml");
+            let shared: Vec<String> = tags(&system::part(p, "xl/sharedStrings.xml"), "si").iter().map(|x| tags(x.1, "t").iter().map(|t| plain(t.1)).collect()).collect();
+            let book = system::part(p, "xl/workbook.xml");
             let names: Vec<String> = tags(&book, "sheet").iter().map(|x| plain(attr(x.0, "name"))).collect();
-            numbered(p, "xl/worksheets/").iter().enumerate().map(|(i, f)| format!("Sheet {}:\n{}", names.get(i).cloned().unwrap_or_else(|| (i + 1).to_string()), sheet(&part(p, f), &shared))).collect::<Vec<_>>().join("\n")
+            numbered(p, "xl/worksheets/").iter().enumerate().map(|(i, f)| format!("Sheet {}:\n{}", names.get(i).cloned().unwrap_or_else(|| (i + 1).to_string()), sheet(&system::part(p, f), &shared))).collect::<Vec<_>>().join("\n")
         }
         "pptx" => numbered(p, "ppt/slides/").iter().enumerate().map(|(i, f)| {
-            let xml = part(p, f);
+            let xml = system::part(p, f);
             let lines: Vec<String> = tags(&xml, "a:p").iter().map(|x| tags(x.1, "a:t").iter().map(|t| plain(t.1)).collect::<String>()).filter(|l| !l.trim().is_empty()).collect();
             format!("Slide {}:\n{}", i + 1, lines.join("\n"))
         }).collect::<Vec<_>>().join("\n\n"),
@@ -912,7 +855,7 @@ mod tests {
 
     fn there(dir: &Path) -> Vec<String> {
         let mut all = Vec::new();
-        walk(dir, Instant::now() + Duration::from_secs(5), &mut |p, _| all.push(p.strip_prefix(dir).unwrap().display().to_string()));
+        walk(dir, Instant::now() + Duration::from_secs(5), &mut |p, _| all.push(p.strip_prefix(dir).unwrap().display().to_string().replace('\\', "/")));
         all.sort();
         all
     }
@@ -965,6 +908,7 @@ mod tests {
         unsafe { std::env::remove_var("DIVE_FILES") };
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn leaves_what_is_not_the_users_own() {
         for p in ["~", "~/Library/Mail", "~/.ssh", "/", "/System", "/Applications", "~/Documents/../Library", "/Volumes/Disk"] {
@@ -999,14 +943,15 @@ mod tests {
         assert!(kept.contains("a (copy 20") && fs::read_dir(&d).unwrap().count() == 3);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn reads_documents_and_makes_a_pdf() {
         let hold = Hold::new().unwrap();
         let (txt, doc, out) = (hold.0.join("a.txt"), hold.0.join("b.docx"), hold.0.join("All.pdf"));
         fs::write(&txt, "Total 51,25\nThe dragon sleeps").unwrap();
-        let mut c = cmd("textutil");
+        let mut c = crate::engine::cmd("textutil");
         c.args(["-convert", "docx", "-output"]).arg(&doc).arg(&txt);
-        run(c, None, Duration::from_secs(20)).unwrap();
+        crate::engine::run(c, None, Duration::from_secs(20)).unwrap();
         assert!(text(&doc).unwrap().contains("The dragon sleeps"));
         let said = act(&json!({ "do": "pdf", "files": [doc, txt], "into": out })).unwrap();
         assert!(said.ends_with("2 pages"), "{said}");
@@ -1022,17 +967,6 @@ mod tests {
         let xml = r#"<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"/><c r="C1" t="s"><v>1</v></c></row><row r="2"><c r="A2"><v>40</v></c><c r="B2"><f>SUM(A1:A2)</f><v>41.5</v></c></row></sheetData>"#;
         assert_eq!(sheet(xml, &shared), "A1 = Name | C1 = Gold & silver\nA2 = 40 | B2 = 41.5 (=SUM(A1:A2))\n");
         assert_eq!(tags("<a:t>x</a:t><a:tab/><a:t xml:space=\"p\">y &amp; z</a:t>", "a:t").iter().map(|t| plain(t.1)).collect::<Vec<_>>(), ["x", "y & z"]);
-    }
-
-    #[test]
-    fn finds_what_an_app_left() {
-        let hold = Hold::new().unwrap();
-        for p in ["Caches/com.adobe.Photoshop", "Application Support/Adobe", "Preferences/com.apple.adobe.plist", "Logs/Other", "Containers/nl.maker.Dragon.helper", "Preferences/nl.maker.Dragonfly.plist"] {
-            fs::create_dir_all(hold.0.join(p)).unwrap();
-        }
-        let names = |app: &str, id: &str| traces(&hold.0, app, id).iter().map(|p| name(p)).collect::<Vec<_>>();
-        assert_eq!(names("Adobe", ""), ["Adobe", "com.adobe.Photoshop"]);
-        assert_eq!(names("Dragon", "nl.maker.dragon"), ["nl.maker.Dragon.helper"]);
     }
 
     #[test]

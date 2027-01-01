@@ -15,6 +15,14 @@ const SHORT: [&str; 13] = ["do", "click", "type_text", "press_keys", "open", "wi
 const MIND: [&str; 7] = ["screenshot", "watch", "show", "draw", "clear_marks", "look_up", "recall"];
 
 pub fn tools(mind: bool) -> Value {
+    #[allow(unused_mut)]
+    let mut all = plain_tools(mind);
+    #[cfg(windows)]
+    crate::say::fit_all(&mut all);
+    all
+}
+
+pub fn plain_tools(mind: bool) -> Value {
     let s = |d: &str| json!({ "type": "string", "description": d });
     let tool = |name: &str, d: &str, props: Value, req: &[&str]| json!({ "name": name, "description": d, "inputSchema": { "type": "object", "properties": props, "required": req } });
     let mut all = json!([
@@ -269,6 +277,8 @@ pub fn tools(mind: bool) -> Value {
         tool("dictate", "Type everything the user says from now on, word for word, where the text cursor is, until they say stop dictating. Only when they want to dictate.", json!({ "on": { "type": "boolean" } }), &["on"])
     ]);
     all.as_array_mut().into_iter().for_each(|a| a.extend(extra::tools()));
+    #[cfg(windows)]
+    all.as_array_mut().into_iter().for_each(|a| a.retain(|t| t["name"] != "applescript"));
     let names: Vec<String> = all.as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).filter(|n| !crate::plan::NOT.contains(n)).map(String::from).collect();
     let plan = tool("do", "Do several steps in one go, in order: the way to do anything that takes more than one action. Put in every step you already know. Each starts once the one before it is done and what it needs is there, also when a page or an app still has to load, so never add waiting or looking. It stops at the first step that does not work, was not ordered or finds something else on its spot. You get what came of each step and what is on the screen after it.", json!({
         "steps": { "type": "array", "items": { "anyOf": [
@@ -437,7 +447,7 @@ fn fits(schema: &Value, v: &Value) -> bool {
 
 // The one tool these can be for, when its name was left out.
 pub fn meant(args: &Value) -> Option<String> {
-    let all = tools(false);
+    let all = plain_tools(false);
     let mut fit = all.as_array()?.iter().filter(|t| args.as_object().is_some_and(|a| !a.is_empty()) && fits(&t["inputSchema"], args));
     let one = fit.next()?["name"].as_str()?.to_string();
     // Not on a guess what types, presses keys or runs something.
@@ -539,7 +549,7 @@ fn colors(a: &Value) -> (String, String) {
 // For rehearsals: the app in front, or a file that says which one it is by now.
 pub fn front() -> String {
     let app = std::env::var("DIVE_FRONT").unwrap_or_default();
-    if app.starts_with('/') { std::fs::read_to_string(&app).unwrap_or_default() } else { app }
+    if Path::new(&app).is_absolute() { std::fs::read_to_string(&app).unwrap_or_default() } else { app }
 }
 
 pub fn dry() -> bool {
@@ -892,7 +902,7 @@ fn called_back() -> bool {
     if lock(&STOPPED).is_some_and(|s| lock(&CAME).is_none_or(|c| c <= s)) {
         return true;
     }
-    std::os::unix::process::parent_id() == 1 || lock(&TAKEN_BACK).contains(&current)
+    crate::engine::orphaned() || lock(&TAKEN_BACK).contains(&current)
 }
 
 pub fn serve(mind: bool) {
@@ -902,6 +912,8 @@ pub fn serve(mind: bool) {
     FOR_MIND.store(mind, SeqCst);
     FOR_AI.store(!mind, SeqCst);
     if !mind {
+        #[cfg(windows)]
+        std::thread::spawn(mac::shell_ready);
         std::thread::spawn(|| hand::on_stop(|| *lock(&STOPPED) = Some(Instant::now())));
     }
     std::thread::spawn(move || {
@@ -960,7 +972,7 @@ mod tests {
         assert!(!repeated("scroll", &json!({ "down": 1 })) && !repeated("scroll", &json!({ "down": 1 })));
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
         for want in ["screenshot", "click", "drag", "scroll", "move_mouse", "shell", "applescript", "type_text", "press_keys"] {
-            assert!(names.contains(&want), "{want}");
+            assert_eq!(names.contains(&want), want != "applescript" || cfg!(target_os = "macos"), "{want}");
         }
         let mut png = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
         png.extend_from_slice(&1280u32.to_be_bytes());

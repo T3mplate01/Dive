@@ -7,6 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(windows)]
+#[path = "win/film.rs"]
+mod system;
+#[cfg(windows)]
+use system::{measure, sips, start};
+
 const LONG: Duration = Duration::from_secs(900);
 const SHOTS: usize = 20;
 const ROW: usize = 5;
@@ -71,6 +77,7 @@ fn target(a: &Value, from: &Path, what: &str, end: &str, many: bool) -> Result<P
     Ok(free(&to))
 }
 
+#[cfg(target_os = "macos")]
 fn measure(p: &Path) -> Result<(f64, f64), String> {
     let mut c = cmd("sips");
     c.args(["-g", "pixelWidth", "-g", "pixelHeight"]).arg(p);
@@ -90,6 +97,7 @@ fn cut(crop: &str, (w, h): (f64, f64)) -> Option<(f64, f64)> {
     (x > 0.0 && y > 0.0).then(|| ((x * k).round(), (y * k).round()))
 }
 
+#[cfg(target_os = "macos")]
 fn sips(args: &[String], from: &Path, to: &Path) -> Result<(), String> {
     let mut c = cmd("sips");
     c.args(args).arg(from).arg("--out").arg(to);
@@ -184,7 +192,16 @@ struct Film {
     bright: bool,
 }
 
+#[cfg(target_os = "macos")]
 const NO_TOOL: &str = "This needs ffmpeg, which is not on this Mac. Ask the user if it may be installed";
+#[cfg(windows)]
+const NO_TOOL: &str = "This needs ffmpeg, which is not on this PC. Ask the user if it may be installed, with: winget install Gyan.FFmpeg";
+
+// Who writes the film: the Mac has a part for it that takes no time from the rest.
+#[cfg(target_os = "macos")]
+const WRITES: [&[&str]; 2] = [&["-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p"], &["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]];
+#[cfg(windows)]
+const WRITES: [&[&str]; 2] = [&["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"], &["-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1"]];
 
 fn probe(p: &Path) -> Result<Film, String> {
     let mut c = cmd("ffprobe");
@@ -278,7 +295,7 @@ fn video(a: &Value) -> Result<String, String> {
         if !sizes.is_empty() {
             c.extend(["-vf".into(), sizes.join(",")]);
         }
-        c.extend(if f.bright { words(&["-c:v", "hevc_videotoolbox", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1"]) } else { words(&["-c:v", "h264_videotoolbox", "-pix_fmt", "yuv420p"]) });
+        c.extend(words(WRITES[usize::from(f.bright)]));
         c.extend(["-b:v".into(), format!("{rate:.0}"), "-maxrate".into(), format!("{:.0}", rate * 1.5), "-bufsize".into(), format!("{:.0}", rate * 2.0)]);
         if voice {
             c.extend(["-c:a".into(), "aac".into(), "-b:a".into(), format!("{tone:.0}")]);
@@ -389,14 +406,20 @@ pub fn look(a: &Value) -> Result<(String, String), String> {
     Ok((format!("{n} pictures from {}, which is {} long, row by row from the top left: {times}. To find a moment exactly, look again with from and until around the closest one.", name(&p), clock(f.long)), b64(&data)))
 }
 
+#[cfg(target_os = "macos")]
+fn start(p: &Path, at: f64, speed: f64) -> Result<(), String> {
+    mac::applescript(&format!(
+        "tell application \"QuickTime Player\"\nactivate\nset d to open (POSIX file {})\nset current time of d to {at}\nset rate of d to {speed}\nend tell",
+        mac::quote(&p.display().to_string())
+    ))
+    .map(drop)
+}
+
 fn play(a: &Value) -> Result<String, String> {
     let p = one(a)?;
     let at = if a["at"].is_null() { 0.0 } else { seconds(&a["at"]).ok_or("Give at in seconds or like 1:20")? };
     let speed = a["speed"].as_f64().unwrap_or(1.0).clamp(0.25, 4.0);
-    mac::applescript(&format!(
-        "tell application \"QuickTime Player\"\nactivate\nset d to open (POSIX file {})\nset current time of d to {at}\nset rate of d to {speed}\nend tell",
-        mac::quote(&p.display().to_string())
-    ))?;
+    start(&p, at, speed)?;
     Ok(format!("Playing {} from {}{}", name(&p), clock(at), if speed == 1.0 { String::new() } else { format!(" at {speed} times the speed") }))
 }
 
@@ -467,8 +490,11 @@ mod tests {
         assert_eq!(measure(&hold.0.join("s.jpg")), Ok((300.0, 300.0)));
         go(json!({ "file": one, "kb": 30 }));
         assert!(fs::metadata(d.join("a smaller.jpg")).unwrap().len() <= 30_000);
-        go(json!({ "folder": d, "match": "a.png, b.png", "to": "heic" }));
-        assert!(d.join("HEIC/a.heic").exists() && d.join("HEIC/b.heic").exists() && measure(&one) == Ok((800.0, 600.0)));
+        // Windows only writes HEIC with an extension that not every PC has.
+        match act(&json!({ "do": "picture", "folder": d, "match": "a.png, b.png", "to": "heic" })) {
+            Err(e) if cfg!(windows) && e.contains("HEVC") => {}
+            r => assert!(r.is_ok() && d.join("HEIC/a.heic").exists() && d.join("HEIC/b.heic").exists() && measure(&one) == Ok((800.0, 600.0)), "{r:?}"),
+        }
         go(json!({ "file": one, "to": "jpg", "description": "A dragon", "artist": "Leah" }));
         // sips writes them, but does not read them back.
         let inside = String::from_utf8_lossy(&fs::read(d.join("a described.jpg")).unwrap()).to_string();
