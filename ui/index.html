@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <title>Dive</title>
 <style>
-:root{--bg:#0a0a0f;--panel:#111118;--raise:#16161f;--line:#22222e;--text:#eef0f5;--dim:#9198a8;--faint:#5c6272;--violet:#a78bfa;--cyan:#22d3ee;--warn:#fbbf24;--bad:#fb7185;color-scheme:dark}
+:root{--bg:#0a0a0f;--panel:#111118;--raise:#16161f;--line:#22222e;--text:#eef0f5;--dim:#9198a8;--faint:#9298aa;--violet:#a78bfa;--cyan:#22d3ee;--warn:#fbbf24;--bad:#fb7185;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%;overflow:hidden}
 body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;display:flex;overflow:hidden;-webkit-font-smoothing:antialiased}
 main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position:relative}
 .glow{position:absolute;left:50%;top:-180px;width:760px;height:520px;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(167,139,250,.16),rgba(34,211,238,.06) 60%,transparent);pointer-events:none;transition:opacity .4s}
-body[data-state=muted] .glow{opacity:.25}
+body[data-state=muted]:not(.local) .glow{opacity:.25}
 .top{position:relative;display:flex;align-items:center;gap:10px;padding:16px 22px;z-index:2}
 .brand{display:flex;align-items:center;gap:9px;font-weight:600;letter-spacing:-.01em;font-size:15px}
 .brand svg{width:22px;height:22px}
@@ -120,6 +120,30 @@ body.classic .hero h1{margin-top:0;font-size:22px}
 body.classic #feed,body.classic form{max-width:none;padding-left:40px;padding-right:40px}
 body.classic input{border-radius:12px}
 body.classic form button{background:transparent;border:1px solid var(--line);border-radius:12px;font-weight:400}
+
+body.local .online,body.local #browser,body.local #game,body.local #mute,body:not(.local) .offline{display:none!important}
+#session{color:#7ee9db;font-size:12px;display:flex;align-items:center;gap:7px}
+#session:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#activity{min-height:18px;color:var(--warn);font-size:12px;text-align:center;padding:0 12px}
+#localTools{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:6px auto 16px}
+#localTools button{font-size:12.5px;color:#d9dce6;background:#171720}
+#localTools button:hover{border-color:var(--violet)}
+#guide{width:min(514px,90vw);padding:32px;background:radial-gradient(ellipse at 95% 0%,#1b2438,transparent 58%),#12121c;border-color:#323245}
+#guide h1{font-size:29px;letter-spacing:-.04em;margin:12px 0}
+#guide p,#review p{color:#b4bbcc;line-height:1.55}
+.guideBrand{display:flex;align-items:center;gap:10px;font-weight:600}
+.guideBrand svg{width:28px;height:28px}
+#stage{margin-left:auto;color:var(--violet);font-size:12px}
+#guide footer,#review footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:24px}
+#guide .done,#review .done{width:auto;margin:0;padding:10px 24px;color:#11111b;background:#adf1eb}
+#guide .choice{padding:14px 16px;background:#0d0e17;border:1px solid #2a2b3c;border-radius:14px;margin-top:16px}
+#guide .choice p{margin:4px 0 0;font-size:13px}
+#guide .try button{background:#191a26;justify-content:space-between;padding:11px 14px}
+#guide .try button:after{content:"↗";color:var(--cyan)}
+#review p{overflow-wrap:anywhere}
+#routine{min-height:50px}
+#restart{color:var(--warn)}
+@media(max-height:650px){.hero .mark{width:72px;height:72px}.hero{padding:4px 14px 16px}#guide{padding:22px}}
 </style>
 </head>
 <body data-state="listening">
@@ -128,6 +152,7 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
   <div class="glow"></div>
   <div class="top">
     <div class="brand"><svg viewBox="0 0 100 100"><use href="#logo"/></svg>Dive</div>
+    <span id="session" role="status"></span>
     <div id="game" role="status"><span class="dot"></span><span>No game</span></div>
     <div class="spacer"></div>
     <button id="stop" hidden>Stop</button>
@@ -135,6 +160,7 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
     <button id="mute"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Mute</span></button>
     <button id="details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Details</button>
   </div>
+  <div id="activity" role="status"></div>
   <section class="hero">
     <svg class="mark" id="mark" viewBox="0 0 100 100" aria-hidden="true">
       <defs>
@@ -149,26 +175,45 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
     <div><h1 id="st">Starting</h1><p id="sub">&nbsp;</p></div>
   </section>
   <div id="feed"><div class="empty" id="empty">Say something, or type below. It only uses the camera when you ask it to look.</div></div>
+  <div class="offline" id="localTools">
+    <button id="speak">Speak once</button><button id="workSession">Work session</button>
+    <button id="sort">Sort a folder…</button><button id="undo" hidden>Undo file move</button>
+  </div>
   <form id="f"><input id="in" placeholder="Type to talk to Dive" autocomplete="off"><button>Send</button></form>
   <div class="hint" id="hint"></div>
 </main>
 <aside>
   <div class="drawer-head"><b>Details</b><div class="spacer"></div><button id="close">Close</button></div>
   <section>
+    <h2>Mode</h2>
+    <div class="opt">
+      <div class="pick" data-k="mode"><button data-v="local">Local</button><button data-v="assistant">Assistant</button></div>
+      <small>Local runs without Claude or ChatGPT. Assistant can send requests, images, files and previous context to a provider. It needs Claude Code or Codex.</small>
+      <small id="restart" role="status" hidden></small>
+    </div>
+  </section>
+  <section class="offline">
+    <h2>On this Mac</h2>
+    <div class="opt"><span>Speak once · up to six seconds</span><div class="pick" data-k="language"><button data-v="en-US">English</button><button data-v="nl-NL">Nederlands</button></div><small>Requires on-device speech for that language. Try “Open Rekenmachine” or “Hoe laat is het?”</small></div>
+    <div class="opt"><span>Apple Intelligence answers</span><div class="pick" data-k="apple_ai"><button data-v="off">Off</button><button data-v="on">On</button></div><small>Text answers only. Requires macOS 26 and an available on-device model.</small></div>
+    <label class="opt"><span>“Start my work session”</span><textarea rows="2" id="routine" maxlength="426"></textarea><small>Enter up to six installed app names, separated by commas.</small></label>
+    <div class="opt"><button id="saveRoutine">Save routine</button><small id="routineResult" role="status"></small></div>
+  </section>
+  <section class="online">
     <h2>Account</h2>
     <div class="seg">
       <div class="acct" data-id="claude"><span class="dot"></span><span class="grow">Claude<small>…</small></span><button>Sign in</button></div>
       <div class="acct" data-id="codex"><span class="dot"></span><span class="grow">ChatGPT<small>…</small></span><button>Sign in</button></div>
     </div>
   </section>
-  <section>
+  <section class="online">
     <h2>AI</h2>
     <label class="opt"><span>Model</span><select id="model"></select><small id="modelnote"></small></label>
     <div class="opt" id="fast" hidden><span>Fast mode</span><div class="pick" data-k="fast_mode"><button data-v="off">Off</button><button data-v="on">On</button></div><small id="fastnote"></small></div>
     <div class="opt"><span>Effort</span><div class="pick" data-k="effort"><button data-v="none">Instant</button><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button></div><small>Instant does not think first; only Haiku, and Sonnet 5.5 and older, can. Higher thinks longer.</small></div>
     <div class="opt"><span>Reply length</span><div class="pick" data-k="words"><button data-v="9">9 words</button><button data-v="15">15 words</button><button data-v="25">25 words</button></div></div>
   </section>
-  <section>
+  <section class="online">
     <h2>Hearing</h2>
     <div class="opt"><span>Microphone</span><div class="pick" data-k="voice"><button data-v="on">On</button><button data-v="off">Off, I type</button></div><small>Off closes the microphone, and your shortcut for talking opens the field at the logo instead. ⌘D switches between talking and typing.</small></div>
     <div class="opt"><span>Sounds</span><div class="pick" data-k="sounds"><button data-v="off">Off</button><button data-v="on">On</button></div><small>A short sound when Dive starts to listen, and when it stops.</small></div>
@@ -182,7 +227,7 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
     <label class="opt"><span>Size of the letters in replies</span><div class="row"><input type="range" id="size" min="12" max="40" step="1"><output id="sizenow"></output></div></label>
     <div class="opt"><span>Keep the field open</span><div class="pick" data-k="focus"><button data-v="off">Off</button><button data-v="auto">Until done</button><button data-v="on">On</button></div><small>After you send something from the field at the logo. While Dive clicks and types, your keyboard goes to your apps for that moment.</small></div>
   </section>
-  <section>
+  <section class="online">
     <h2>Working with you</h2>
     <div class="opt"><span>Action speed</span><div class="pick" data-k="speed"><button data-v="deliberate">Deliberate</button><button data-v="balanced">Balanced</button><button data-v="fast">Fast</button></div><small>How fast its own cursor moves. It always waits while you use the mouse or keyboard.</small></div>
     <div class="opt"><span>Waits after your hands</span><div class="pick" data-k="still"><button data-v="short">Short</button><button data-v="usual">Usual</button><button data-v="long">Long</button></div><small>How long after you used the mouse or keyboard it takes them over: a third of a second, 0.7 seconds, or a second and a half.</small></div>
@@ -191,14 +236,14 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
     <label class="opt"><span>Your instructions</span><textarea id="mine" rows="4" maxlength="1500" placeholder="Use Apple Mail for email. Call me Sam."></textarea><small id="minenote">Dive follows these every time. Saved when you click away.</small></label>
     <label class="opt"><span>Private apps and sites</span><textarea id="private" rows="3" maxlength="1500"></textarea><small>Blacked out in every picture before it leaves your Mac. Separate them with commas; add your bank here. Saved when you click away.</small></label>
   </section>
-  <section>
+  <section class="online">
     <h2>What Dive remembers</h2>
     <div class="opt"><span>Always and never</span><div id="rules" class="rules"></div></div>
     <div class="opt"><span>About you</span><div id="facts" class="rules"></div><small>What you told Dive, and what it picked up from your talks by itself. It leaves out passwords, codes and card numbers; if one ever slips through, remove it here.</small></div>
     <div class="opt"><span>Keep our conversations</span><div class="pick" data-k="keep"><button data-v="0">Always</button><button data-v="365">1 year</button><button data-v="90">90 days</button><button data-v="30">30 days</button><button data-v="7">7 days</button></div><small>What is older goes to the Trash by itself.</small></div>
     <div class="opt"><button id="forget">Forget our conversations</button><small>Moves what was said so far, and what Dive knows about you, to the Trash. Your instructions and the always and never rules stay.</small></div>
   </section>
-  <section>
+  <section class="online">
     <h2>Your plan</h2>
     <div class="opt"><span>Tell how much of the limit is used</span><div class="pick" data-k="usage"><button data-v="all">Every 10%</button><button data-v="late">From 80%</button><button data-v="off">Never</button></div><small>For the 5-hour and the weekly limit of Claude, at the logo.</small></div>
     <div class="opt"><span>Pause at half of a limit</span><div class="pick" data-k="half"><button data-v="off">Off</button><button data-v="on">On</button></div><small>Dive then asks whether to go on.</small></div>
@@ -206,12 +251,12 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
   <section>
     <h2>Control</h2>
     <div class="seg">
-      <div class="acct perm" data-perm="mic"><span class="dot"></span><span class="grow">Hear you<small>Microphone</small></span><button data-allow="mic">Allow</button></div>
-      <div class="acct perm" data-perm="screen"><span class="dot"></span><span class="grow">See the screen<small>Screen Recording</small></span><button data-allow="screen">Allow</button></div>
+      <div class="acct perm online" data-perm="mic"><span class="dot"></span><span class="grow">Hear you<small>Microphone</small></span><button data-allow="mic">Allow</button></div>
+      <div class="acct perm online" data-perm="screen"><span class="dot"></span><span class="grow">See the screen<small>Screen Recording</small></span><button data-allow="screen">Allow</button></div>
       <div class="acct perm" data-perm="control"><span class="dot"></span><span class="grow">Click and type<small>Accessibility</small></span><button data-allow="control">Allow</button></div>
     </div>
   </section>
-  <section>
+  <section class="online">
     <h2>Camera</h2>
     <div class="cam">
       <div class="bar"><span class="dot" id="camdot"></span><span id="camtxt">Off</span></div>
@@ -226,10 +271,10 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
   <section>
     <h2>Shortcuts</h2>
     <div class="keys">
-      <div><span class="grow">Wake Dive, or stop it</span><button data-key="key_talk"></button></div>
+      <div><span class="grow"><span class="online">Wake Dive, or stop it</span><span class="offline">Type at the logo</span></span><button data-key="key_talk"></button></div>
       <div><span class="grow">Type to Dive at the logo</span><button data-key="key_write"></button></div>
       <p id="keynote" role="status" hidden></p>
-      <div><span class="grow">Stop, from any app</span><span><kbd>Esc</kbd> <kbd>Esc</kbd></span></div>
+      <div class="online"><span class="grow">Stop, from any app</span><span><kbd>Esc</kbd> <kbd>Esc</kbd></span></div>
       <div><span class="grow">Stop, in Dive</span><span><kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>.</kbd></span></div>
       <div><span class="grow">Talk or type, in Dive</span><span><kbd>⌘</kbd> <kbd>D</kbd></span></div>
       <small>Click one to change it, then press the new keys. Backspace leaves it without keys.</small>
@@ -242,6 +287,10 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
     <div class="opt"><button id="report">Save the report</button><small id="reportnote">A file on your Mac with what you write here, what was said and what Dive did. Without sound or pictures, and it goes nowhere by itself.</small></div>
   </section>
   <section>
+    <h2>Updates</h2>
+    <div class="opt"><div class="pick" data-k="updates"><button data-v="off">Manual</button><button data-v="on">On launch</button></div><small>Check GitHub for new releases. You choose whether to download and install them.</small><button id="checkRelease">Check for updates</button><small id="releaseNote" role="status"></small><button id="releases" hidden>View releases</button></div>
+  </section>
+  <section>
     <h2>Guide</h2>
     <div class="opt"><button id="again">Show the first steps again</button></div>
   </section>
@@ -251,21 +300,42 @@ body.classic form button{background:transparent;border:1px solid var(--line);bor
   </section>
 </aside>
 <dialog id="guide" aria-labelledby="hi">
-  <h1 id="hi">Hi, this is Dive</h1>
-  <p>Tell it what you want in your own words, and it does it on your Mac while you go on. Say stop at any time.</p>
-  <section><h2>What it needs</h2><div class="seg" id="needs"></div></section>
-  <section><h2>Your account</h2><div class="seg" id="signs"></div></section>
-  <section><h2>Your shortcuts</h2><p id="ways"></p></section>
-  <section><h2>Try one</h2><div class="try"><button>What is on my screen?</button><button>Where do I turn on dark mode?</button><button>Open the Calculator and work out 18 percent of 250</button></div></section>
-  <button class="done" id="start">Start</button>
+  <div class="guideBrand"><svg aria-hidden="true" viewBox="0 0 100 100"><use href="#logo"/></svg>Dive<span id="stage"></span></div>
+  <h1 id="hi">Your Mac. Your voice. Your AI.</h1>
+  <div data-step="0">
+    <p class="offline">Start with a typed command. You can try Dive without an account or a microphone.</p>
+    <p class="online">Your assistant can use Claude or ChatGPT. Review what it can access before your first request.</p>
+    <div class="choice"><b>Local</b><p>Open apps, find a button or sort a folder. Speak once uses on-device recognition. Your chat stays in this window until you quit.</p></div>
+    <div class="choice"><b>Assistant</b><p>Choose this in Details and reopen Dive for multi-step tasks. Your provider may receive text, images and file contents. Dive saves conversation history on your Mac.</p></div>
+  </div>
+  <div data-step="1" hidden>
+    <p class="offline">Speak once asks for Microphone and Speech Recognition when you click it. Accessibility lets Dive point to named controls. You can skip all of these.</p>
+    <p class="online">Screen Recording lets Dive see windows. Accessibility lets it click and type. Switch the microphone off in Details to close it fully. Mute still listens for an unmute command.</p>
+    <section><h2>Optional permissions</h2><div class="seg" id="needs"></div></section>
+    <section class="online"><h2>Provider account</h2><div class="seg" id="signs"></div></section>
+  </div>
+  <div data-step="2" hidden>
+    <p id="ways"></p>
+    <section><h2>Run a command now</h2><div class="try"><button>What time is it?</button><button>Open Calculator</button><button class="offline">Hoe laat is het?</button></div></section>
+  </div>
+  <footer><button id="back">Skip setup</button><button class="done" id="start">Continue</button></footer>
+</dialog>
+<dialog id="review" aria-labelledby="reviewTitle">
+  <h1 id="reviewTitle"></h1><p id="reviewBody"></p>
+  <footer><button id="cancelReview" autofocus>Cancel</button><button class="done" id="approve"></button></footer>
 </dialog>
 <script>
 const $=s=>document.querySelector(s),send=o=>window.ipc.postMessage(JSON.stringify(o));
 const LABEL={listening:["Ready","Say anything. All of it is for Dive."],asleep:["Asleep","Say “Hey Dive” to wake it."],hearing:["Hearing you","Keep going. It waits if you pause or say uhm."],thinking:["Thinking","Still listening. Talk any time to add something."],looking:["Looking","The camera is open for a moment."],muted:["Muted","It only listens for “Dive, unmute”."],waiting:["Waiting for you","It carries on when you stop using the mouse and keyboard."]};
 const COLORS={looking:["#fcd34d","#f97316"],muted:["#6b7280","#374151"],asleep:["#6b7280","#374151"],waiting:["#94a3b8","#64748b"]};
+let localMode=false,screenFeed=false,activity="",clearActivity,undoLabel="",step=0;
 let cfg={},claudeModels=[],codexModels=[],codexDefault="",codexFast={},cohere=true;
 const HEARNOTE=document.querySelector("#hearnote").textContent;
 function drawConfig(){
+  $("#restart").hidden=!cfg.mode||cfg.mode===(localMode?"local":"assistant");
+  $("#restart").textContent="Quit and reopen Dive to switch. "+(localMode?"Local":"Assistant")+" is still active.";
+  if(document.activeElement!==$("#routine"))$("#routine").value=cfg.routine||"";
+  drawActivity();
   const sel=$("#model"),list=provider==="codex"?[{id:"",name:codexDefault?codexDefault+" · Codex's own choice":"Codex's own choice"},...codexModels]:claudeModels;
   const cur=provider==="codex"?cfg.codex_model:cfg.claude_model;
   const groups=new Map();
@@ -294,7 +364,7 @@ let shortcuts={},rec=null,guided=false;
 function drawKeys(){
   document.querySelectorAll("[data-key]").forEach(b=>{b.classList.toggle("rec",b===rec);b.textContent=b===rec?"Press the new keys":shortcuts[b.dataset.key]||"None"});
   const talk=shortcuts.key_talk,write=shortcuts.key_write,typing=cfg.voice==="off";
-  const ways=[talk&&talk+(typing?" opens the field at the logo to type to it.":" wakes Dive or stops it."),write&&!typing&&write+" opens a field at the logo to type to it.","Esc twice stops what it is doing."].filter(Boolean).join(" ");
+  const ways=localMode?[(write||talk||"")+" opens the typing field.","Press Esc twice in Dive to stop a request."].join(" "):[talk&&talk+(typing?" opens the field at the logo to type to it.":" wakes Dive or stops it."),write&&!typing&&write+" opens a field at the logo to type to it.","Esc twice stops what it is doing."].filter(Boolean).join(" ");
   $("#ways").textContent=ways;$("#hint").textContent=ways+" Clicks go right through the logo.";
 }
 document.querySelectorAll("[data-key]").forEach(b=>{b.onclick=()=>{rec=rec===b?null:b;$("#keynote").hidden=true;drawKeys()};b.onblur=()=>{if(rec===b){rec=null;drawKeys()}}});
@@ -305,13 +375,13 @@ addEventListener("keydown",e=>{
     const bare=!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey,k=rec.dataset.key;
     const v=bare&&e.key==="Escape"?null:bare&&(e.key==="Backspace"||e.key==="Delete")?"":[e.ctrlKey&&"ctrl",e.altKey&&"alt",e.shiftKey&&"shift",e.metaKey&&"cmd",e.code].filter(Boolean).join("+");
     rec=null;drawKeys();if(v!==null)send({a:"config",k,v});
-  }else if(e.metaKey&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&e.code==="KeyD"){e.preventDefault();send({a:"mute",on:!muted});if(!muted)$("#in").focus()}
+  }else if(e.metaKey&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&e.code==="KeyD"){e.preventDefault();if(localMode){send({a:"speak"});return}send({a:"mute",on:!muted});if(!muted)$("#in").focus()}
 },true);
 let provider="claude",muted=false,auth={claude:false,codex:false,busy:[]},state="listening",level=0,amp=0,phase=0,lastEsc=0;
 const time=at=>new Date(at||Date.now()).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
 function wave(a,ph){let d="";for(let i=0;i<=24;i++){const t=i/24,x=14+t*72,y=55+a*Math.sin(ph+t*7)*Math.sin(Math.PI*t);d+=(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}return d}
 function tick(){
-  const target={listening:4+level*30,hearing:6+level*34,thinking:8,looking:9,muted:0,asleep:0,waiting:2}[state]??4;
+  const target={listening:4+level*30,hearing:6+level*34,thinking:8,looking:9,muted:localMode?12:0,asleep:0,waiting:2}[state]??4;
   const speed={thinking:.22,looking:.12}[state]??.06;
   amp+=(target-amp)*.18;phase+=speed;
   $(".wave").setAttribute("d",wave(amp,phase));
@@ -345,13 +415,25 @@ function lookText(){
   const s=watching.screen,c=watching.camera,what=s&&c?"you and your screen":c?"you":"your screen";
   return[s,c].includes("live")?["Live","It watches "+what+" until you say “stop looking”."]:["Looking at "+what,"For at least 10 seconds."];
 }
-function drawState(){const[l,s]=words?["Hearing you","“"+words+"”"]:looks()&&state==="listening"?lookText():state==="listening"&&cfg.listen==="name"?["Ready","Say “Hey Dive” first."]:state==="muted"&&cfg.voice==="off"?["Ready","The microphone is closed. Type what you need."]:LABEL[state]||[state,""];$("#st").textContent=l;$("#sub").textContent=muted&&state==="thinking"?"The microphone is off. You can type more.":s}
+function drawActivity(){
+  $("#session").textContent=localMode?"Local":(provider==="codex"?"ChatGPT":"Claude")+" · "+(cfg.voice==="off"?"Mic off":muted?"Wake only":"Mic enabled");
+  $("#activity").textContent=[screenFeed?"Viewing screen":"",watching.camera?"Camera active":"",activity].filter(Boolean).join("  ·  ");
+}
+function drawState(){
+  drawActivity();
+  if(localMode){
+    const workingNow=state==="thinking";
+    $("#st").textContent=workingNow?"Working":"Ready";
+    $("#sub").textContent=workingNow?"Use Stop to interrupt.":"On this Mac · Microphone off";
+    return;
+  }
+  const[l,s]=words?["Hearing you","“"+words+"”"]:looks()&&state==="listening"?lookText():state==="listening"&&cfg.listen==="name"?["Ready","Say “Hey Dive” first."]:state==="muted"&&cfg.voice==="off"?["Ready","The microphone is closed. Type what you need."]:LABEL[state]||[state,""];$("#st").textContent=l;$("#sub").textContent=muted&&state==="thinking"?"The microphone is off. You can type more.":s}
 function drawStop(){$("#stop").hidden=!looks()&&!["thinking","looking","waiting"].includes(state)}
-function drawMute(){$("#mute").classList.toggle("off",muted);$("#mute span").textContent=muted?"Unmute":"Mute"}
+function drawMute(){drawActivity();$("#mute").classList.toggle("off",muted);$("#mute span").textContent=muted?"Unmute":"Mute"}
 function setLook(l){document.body.classList.toggle("classic",l==="classic");document.querySelectorAll(".looks button").forEach(b=>b.classList.toggle("sel",b.dataset.look===l))}
 // The guide shows the same rows as the drawer, so nothing is told twice.
 $("#needs").append(...[...document.querySelectorAll("[data-perm]")].map(r=>r.cloneNode(true)));
-{const b=document.createElement("button");b.textContent="Go on without voice";b.onclick=()=>send({a:"config",k:"voice",v:"off"});b.id="silent";$("#needs").after(b);b.style.marginTop="8px"}
+{const b=document.createElement("button");b.textContent="Go on without voice";b.onclick=()=>send({a:"config",k:"voice",v:"off"});b.id="silent";b.className="online";$("#needs").after(b);b.style.marginTop="8px"}
 $("#signs").append(...[...document.querySelectorAll("aside .acct[data-id]")].map(r=>r.cloneNode(true)));
 document.querySelectorAll(".acct[data-id]").forEach(a=>{
   a.onclick=e=>{
@@ -360,10 +442,42 @@ document.querySelectorAll(".acct[data-id]").forEach(a=>{
     provider=id;send({a:"provider",v:id});drawAccounts();drawConfig();
   };
 });
-document.querySelectorAll(".try button").forEach(b=>b.onclick=()=>send({a:"send",v:b.textContent}));
-$("#start").onclick=()=>$("#guide").close();
+function openGuide(n=0){
+  step=n;
+  $("#stage").textContent=(n+1)+" / 3";
+  $("#hi").textContent=["Your Mac. Your voice. Your AI.","Choose what Dive can access","Try your first command"][n];
+  document.querySelectorAll("[data-step]").forEach(el=>el.hidden=Number(el.dataset.step)!==n);
+  $("#back").textContent=n?"Back":"Skip setup";
+  $("#start").textContent=n===2?"Finish":"Continue";
+  if(!$("#guide").open)$("#guide").showModal();
+  $("#guide").scrollTop=0;
+}
+document.querySelectorAll(".try button").forEach(b=>b.onclick=()=>{$("#guide").close();send({a:"send",v:b.textContent})});
+$("#start").onclick=()=>step===2?$("#guide").close():openGuide(step+1);
+$("#back").onclick=()=>step?openGuide(step-1):$("#guide").close();
 $("#guide").onclose=()=>{if(cfg.guided!=="yes")send({a:"config",k:"guided",v:"yes"})};
-$("#again").onclick=()=>$("#guide").showModal();
+$("#again").onclick=()=>openGuide();
+$("#checkRelease").onclick=()=>{$("#releaseNote").textContent="Checking GitHub…";send({a:"checkRelease"})};
+$("#releases").onclick=()=>send({a:"releases"});
+$("#speak").onclick=()=>send({a:"speak"});
+$("#workSession").onclick=()=>send({a:"send",v:"Start my work session"});
+$("#saveRoutine").onclick=()=>{
+  const names=$("#routine").value.trim();
+  if(names.split(",").length>6||names.split(",").some(n=>!n.trim()||new TextEncoder().encode(n.trim()).length>70||!/^[\p{L}\p{N} .+&()-]+$/u.test(n))){
+    $("#routineResult").textContent="Use one to six app names, separated by commas.";return;
+  }
+  send({a:"config",k:"routine",v:names});
+  $("#routineResult").textContent="Routine updated.";
+};
+function review(title,body,button,action){
+  $("#reviewTitle").textContent=title;$("#reviewBody").textContent=body;
+  $("#approve").textContent=button;
+  $("#approve").onclick=()=>{$("#review").close();send({a:action})};
+  $("#review").showModal();
+}
+$("#sort").onclick=()=>review("Sort a folder by kind?","The next folder you choose will be sorted immediately. Dive moves loose files into subfolders by type and records their original paths for undo. Choose a test folder first.","Choose folder…","sort");
+$("#undo").onclick=()=>review("Undo the last file move?",undoLabel,"Put files back","undo");
+$("#cancelReview").onclick=()=>$("#review").close();
 $("#size").oninput=e=>$("#sizenow").textContent=e.target.value+" px";
 $("#size").onchange=e=>send({a:"config",k:"size",v:e.target.value});
 $("#pickfolder").onclick=()=>send({a:"folder"});
@@ -412,7 +526,7 @@ window.dive=m=>{
     case"muted":muted=m.v;drawMute();drawState();break;
     case"state":{
       state=m.v;document.body.dataset.state=m.v;drawState();drawStop();
-      const[a,b]=COLORS[m.v]||["#a78bfa","#22d3ee"];$(".s1").setAttribute("stop-color",a);$(".s2").setAttribute("stop-color",b);break}
+      const[a,b]=(!localMode&&COLORS[m.v])||["#a78bfa","#22d3ee"];$(".s1").setAttribute("stop-color",a);$(".s2").setAttribute("stop-color",b);break}
     case"level":level=m.v;break;
     case"game":$("#game").className=m.v?m.v==="bot"?"bot":"person":"";$("#game span:last-child").textContent=m.v?"Opponent: "+m.v:"No game";$("#game").title=m.v==="not sure"?"Counts as a real player":"";break;
     case"work":working=m.on;document.querySelectorAll("#feed .you.open").forEach(x=>x.classList.toggle("open",m.on));if(m.on)[...document.querySelectorAll("#feed .you")].pop()?.classList.add("open");break;
@@ -433,11 +547,25 @@ window.dive=m=>{
     case"rules":drawRules(m.v);break;
     case"facts":drawFacts(m.v);break;
     case"forgotten":$("#feed").querySelectorAll(".turn").forEach(x=>x.remove());break;
-    case"config":cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;$("#guide").showModal()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;drawConfig();drawState();break;
+    case"release":
+      $("#releaseNote").textContent=m.text;$("#releases").hidden=false;
+      if(m.newer)turn("dive","Update",m.text+" Open Details → Updates to download.");
+      break;
+    case"activity":
+      activity=m.text;clearTimeout(clearActivity);
+      if(activity)log(activity,Date.now());
+      if(!localMode)clearActivity=setTimeout(()=>{activity="";drawActivity()},4500);
+      drawActivity();break;
+    case"screenFeed":screenFeed=m.on;drawActivity();break;
+    case"undoable":undoLabel=m.text||"";$("#undo").hidden=!undoLabel;$("#undo").title=undoLabel;break;
+    case"config":
+      localMode=!!m.local;document.body.classList.toggle("local",localMode);
+      if(localMode&&$("#empty"))$("#empty").textContent="Try “Open Calculator” or “Where is the Share button?”";
+      cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;drawConfig();drawState();break;
     case"access":for(const[k,ok,name]of[["mic",m.mic==="yes","Microphone"],["screen",m.screen,"Screen Recording"],["control",m.control,"Accessibility"]])document.querySelectorAll(`[data-perm=${k}]`).forEach(r=>{r.querySelector(".dot").classList.toggle("ok",!!ok);r.querySelector("small").textContent=ok?"Allowed":"Needs "+name;r.querySelector("button").hidden=!!ok});break;
     case"shortcut":$("#keynote").textContent=m.text;$("#keynote").hidden=!m.text;break;
     case"reported":$("#wrong").value="";$("#reportnote").textContent="Saved. Finder shows the file.";break;
-    case"show":drawOrders();document.body.classList.add("drawer");if(m.v==="report"){$("#trouble").scrollIntoView();$("#wrong").focus()}break;
+    case"show":if(m.kind)break;drawOrders();document.body.classList.add("drawer");if(m.v==="report"){$("#trouble").scrollIntoView();$("#wrong").focus()}break;
   }
 };
 tick();send({a:"ready"});
