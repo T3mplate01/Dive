@@ -1,9 +1,9 @@
 <div align="center">
   <img src="scripts/icon.png" width="96" alt="">
   <h1>Dive</h1>
-  <p><strong>A voice and text assistant for your Mac.</strong></p>
+  <p><strong>A voice and text assistant for your computer.</strong></p>
   <p>Open your work apps, find a button or sort a folder. Start with a typed command in English or Dutch.</p>
-  <p><a href="#install-on-macos"><strong>Install on macOS</strong></a> · <a href="docs/PRIVACY.md">Setup and privacy</a> · <a href="https://github.com/T3mplate01/Dive/issues/new/choose">Feedback</a></p>
+  <p><a href="#install-on-macos"><strong>Install on macOS</strong></a> · <a href="docs/PRIVACY.md">Setup and privacy</a> · <a href="CONTRIBUTING.md">Feedback and contributions</a></p>
 </div>
 
 ## Install on macOS
@@ -14,7 +14,7 @@
 2. Unzip the download, open the DMG and drag **Dive** to **Applications**.
 3. Open Dive and type **Open Calculator** or **Hoe laat is het?** Local mode works without an account or microphone.
 
-The preview is ad-hoc signed. If Gatekeeper blocks it, the artifact has expired or you need an Intel build, [build Dive locally](CONTRIBUTING.md#build-a-local-preview). Check [GitHub Releases](https://github.com/T3mplate01/Dive/releases) for a notarized installer.
+The preview is ad-hoc signed and includes the local CrispASR runtime for Assistant speech. If Gatekeeper blocks it, the artifact has expired or you need an Intel build, [build Dive locally](CONTRIBUTING.md#build-a-local-preview). Check [GitHub Releases](https://github.com/T3mplate01/Dive/releases) for a notarized installer.
 
 <div align="center">
   <img src="docs/media/local.png" width="760" alt="Dive in Local mode with examples of commands you can type">
@@ -30,7 +30,11 @@ The preview is ad-hoc signed. If Gatekeeper blocks it, the artifact has expired 
 | AI | Optional Apple Intelligence text answers on supported Macs | Claude Code or Codex with your own account |
 | Context | Chat stays in the window | Prompts, past conversations, files and screen or camera images may reach the provider |
 
-New profiles start in **Local**. To switch, choose **Details → Mode**, then quit and reopen Dive. Assistant mode needs a provider CLI and sign-in. See [setup and privacy](docs/PRIVACY.md) for voice dependencies and permission details.
+New profiles start in **Local**. To switch, choose **Details → Mode**, then quit and reopen Dive. Assistant mode needs a provider CLI and sign-in.
+
+For continuous voice, open **Details → Hearing**. New Assistant voice profiles use **Medium** (Cohere Transcribe 2, about 1.52 GB), downloaded automatically when voice is enabled. Choose **Light** (Cohere Nano, about 339 MB) for a smaller optional download, or **Fast fallback** to use the existing recognizers. Downloads are verified and speech recognition runs on-device. High and Extra High are reserved for future, benchmark-proven models. Local mode and typed-only Assistant don't download these weights automatically. See [setup and privacy](docs/PRIVACY.md) for the other voice dependencies and permission details.
+
+**Windows:** Experimental source and CI build support is available, but a packaged installer and hands-on microphone/performance verification are not yet available. See [Contributing](CONTRIBUTING.md) to build from source.
 
 ## Try a command
 

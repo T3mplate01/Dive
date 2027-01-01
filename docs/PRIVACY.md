@@ -2,7 +2,7 @@
 
 ## Compatibility
 
-The main app and Speak once helper target macOS 14 or later. The secondary Apple speech helper and Apple Intelligence answers require macOS 26 or later. Apple Intelligence also needs supported hardware, a supported language and a ready model. The launch preview was built and unit-tested on an Apple silicon Mac running macOS 27.3.1. Older systems, Intel Macs and microphone behavior on a fresh install still need live testing.
+The main app and Speak once helper target macOS 14 or later. The secondary Apple speech helper and Apple Intelligence answers require macOS 26 or later. Apple Intelligence also needs supported hardware, a supported language and a ready model. The launch preview was built and unit-tested on an Apple silicon Mac running macOS 27.3.1. Older systems, Intel Macs and microphone behavior on a fresh install still need live testing. Windows source builds are experimental; a packaged Windows installer and hands-on hardware validation are not yet available.
 
 ## Local
 
@@ -18,7 +18,20 @@ Type a command without signing in. Speak once requests Speech Recognition and Mi
 
 Choose Assistant in Details, quit and reopen Dive. Install the CLI for your provider and sign in using the account controls or run `claude auth login` or `codex login`. Provider terms, costs and usage limits apply. Use demo files and close sensitive windows before trying computer control.
 
-For continuous English voice, install FFmpeg and whisper.cpp, for example with `brew install ffmpeg whisper-cpp`. Put a compatible Whisper model such as `ggml-small.en.bin` in `~/Library/Application Support/Dive/models/`. The Hearing → Speech model control in Assistant mode offers Light (Cohere Transcribe 2 Nano, `cohere-transcribe-2-nano-q5_k.gguf`) and Medium (Cohere Transcribe 2, `cohere-transcribe-2-q5_k.gguf`). Both use the local CrispASR runtime only when the corresponding model file is installed. On Windows, the model folder is `%LOCALAPPDATA%\Dive\models`. On macOS, use the models folder above. Fast fallback keeps the existing quick recognizers and is the default for existing Fast profiles. High and Extra High are intentionally disabled until local models demonstrate meaningful accuracy gains without an unacceptable latency cost. No speech models are downloaded automatically. Models and provider tools are separate downloads. Start with typing if they are missing.
+For continuous English voice, install FFmpeg and whisper.cpp, for example with `brew install ffmpeg whisper-cpp`. Put a compatible Whisper model such as `ggml-small.en.bin` in `~/Library/Application Support/Dive/models/`. The Hearing → Speech model control in Assistant mode offers:
+
+| Level | Local speech model | Download |
+| --- | --- | --- |
+| Light | Cohere Transcribe 2 Nano (Q5_K) | Optional, about 339 MB |
+| Medium | Cohere Transcribe 2 (Q5_K) | Default for new voice-enabled Assistant profiles, about 1.52 GB |
+| High / Extra High | Reserved | Unavailable until benchmarked |
+| Fast fallback | Existing quick recognizers | No Cohere download |
+
+Medium downloads automatically when a new Assistant profile enables voice and the CrispASR runtime is available. Model selections from existing profiles are preserved. Use Download Light or Download Medium to start a download or retry. When it finishes, select the installed level. Cancel download, switch to Fast fallback, or turn the microphone off to stop a download. Cancelling the automatic Medium download selects Fast fallback until you choose Medium again. You can continue typing while a download runs or if one fails. Local mode and typed-only Assistant do not download these models automatically.
+
+Dive downloads fixed Cohere GGUF weight files from Hugging Face and verifies their SHA-256 checksums before making them available. This sends a download request to Hugging Face, not microphone audio or transcripts. Speech recognition itself is local. For manual installation, the models folder is `~/Library/Application Support/Dive/models/` on macOS and `%LOCALAPPDATA%\Dive\models` on Windows. The [full model](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) and [Nano model](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) are Apache 2.0 licensed.
+
+The macOS preview includes the pinned CrispASR runtime. Windows source builds need a compatible `crispasr.exe` alongside Dive; the app reports when that prerequisite is missing. A runtime is not downloaded or installed automatically. The provider CLI and Whisper/FFmpeg prerequisites are separate. High and Extra High stay disabled until local models demonstrate meaningful accuracy gains without an unacceptable latency cost.
 
 For development, the ignored `engine::tests::listen_bench` test can replay identical 16 kHz mono WAV clips with `DIVE_HEARING=fast`, `nano`, or `cohere` and `DIVE_CLIPS` set to a newline-separated list of clip paths. Keep the same hardware, audio, language and reference transcripts for each model, warm the recognizers first, and compare the emitted HEARD results (transcription and post-speech milliseconds). Record exact-command accuracy, word error rate, median and 95th-percentile latency and peak device memory. Before enabling a heavier level, require at least a two-percentage-point lower WER against Medium on the same Dive command set, with no material latency regression; test the actual target GPU before claiming hardware performance.
 
@@ -36,4 +49,4 @@ Use **Details → Control** to review access and **System Settings → Privacy &
 
 Dive stores settings, activity logs, reports, file move records and Assistant conversation history under `~/Library/Application Support/Dive/`. Paths, prompts, tool output and account context can be sensitive. Local chat is not added to Assistant conversation history. Switching modes does not delete older files. Use the retention settings or **Forget our conversations** for Assistant history. This does not erase every local log, move record or provider copy.
 
-Update checks are manual by default. Enabling checks on launch contacts GitHub for the latest release tag. The app does not download or install executables automatically. Reports stay on your Mac unless you share them.
+Update checks are manual by default. Enabling checks on launch contacts GitHub for the latest release tag. The app does not download or install executables automatically. Speech weight downloads are separate from app updates. Reports stay on your Mac unless you share them.

@@ -2,6 +2,7 @@ name: Local speech model smoke benchmark
 on:
   push:
     branches: [test/speech-model-runtime]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -29,7 +30,7 @@ jobs:
           cd "$RUNNER_TEMP/speech"
           curl -fL --retry 2 -o cohere-transcribe-2-nano-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf
           curl -fL --retry 2 -o cohere-transcribe-2-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf
-          shasum -a 256 *.gguf
+          printf '%s\n' '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe  cohere-transcribe-2-nano-q5_k.gguf' 'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41  cohere-transcribe-2-q5_k.gguf' | shasum -a 256 -c -
       - name: Compare warmed local speech requests
         run: |
           python3 scripts/test/speech-model-smoke.py "$PWD/native/crispasr" "$RUNNER_TEMP/speech/cohere-transcribe-2-nano-q5_k.gguf" "$RUNNER_TEMP/speech/cohere-transcribe-2-q5_k.gguf"
