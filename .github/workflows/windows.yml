@@ -1,9 +1,11 @@
 name: windows
 on:
+  pull_request:
   push:
-    branches: [test/speech-model-effort-windows]
+    branches: [main, windows, "feature/**"]
+  workflow_dispatch:
 concurrency:
-  group: speech-model-effort-windows
+  group: windows-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_PROFILE_RELEASE_LTO: "off"
