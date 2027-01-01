@@ -2,6 +2,7 @@ name: macOS
 on:
   pull_request:
   push:
+    branches-ignore: [test/speech-model-runtime]
   workflow_dispatch:
 
 permissions:
