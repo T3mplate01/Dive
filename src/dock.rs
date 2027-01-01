@@ -27,7 +27,7 @@ fn made(sh: &Shared) -> Option<Menu> {
     let all = [
         item("do-stop", "Stop", sh.at_work() || crate::watch::on()),
         item("do-type", "Type to Dive", true),
-        item("do-mute", if muted { "Unmute" } else { "Mute" }, true),
+        item("do-mute", if muted { "Unmute" } else { "Mute" }, !sh.local),
         item("do-logo", if hidden { "Show Logo" } else { "Hide Logo" }, true),
     ];
     let more = [item("do-settings", "Settings…", true), item("do-report", "Report a Problem…", true)];
