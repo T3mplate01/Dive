@@ -223,7 +223,7 @@ pub fn clipboard(sh: &Shared, a: &Value) -> Result<String, String> {
         "copy_file" => {
             let path = std::path::Path::new(a["path"].as_str().unwrap_or(""));
             if !path.is_absolute() || !path.exists() {
-                return Err("Give path: a file on this Mac, starting with /".into());
+                return Err(if cfg!(windows) { "Give path: a file on this PC, starting with a drive" } else { "Give path: a file on this Mac, starting with /" }.into());
             }
             mac::copy_file(path)?;
             Ok(format!("Copied the file {}", path.display()))

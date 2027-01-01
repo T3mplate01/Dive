@@ -1,5 +1,15 @@
 // The calendar in short steps. As a script of its own, each took the AI five to ten times as many words.
+#[cfg(target_os = "macos")]
 use crate::mac;
+
+#[cfg(windows)]
+#[path = "win/events.rs"]
+mod system;
+#[cfg(windows)]
+pub use system::{make, rename, shift};
+
+// Which tool runs what this writes.
+pub const BY: [&str; 2] = if cfg!(windows) { ["shell", "command"] } else { ["applescript", "script"] };
 
 type Day = (u32, u32, u32);
 
@@ -54,6 +64,7 @@ impl When {
     }
 
     // Moves `d` there. Its day is first set to one that every month has.
+    #[cfg(target_os = "macos")]
     fn date(&self) -> String {
         let day = self.day.map_or(String::new(), |(y, m, d)| format!("set day of d to 1\nset year of d to {y}\nset month of d to {m}\nset day of d to {d}\n"));
         let time = self.start.map_or(String::new(), |s| format!("set time of d to {s}\n"));
@@ -61,6 +72,7 @@ impl When {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub fn make(rest: &str) -> Option<String> {
     let (title, at) = rest.rsplit_once(" = ")?;
     let mut w = when(at).filter(|w| w.day.is_some() && !title.trim().is_empty())?;
@@ -74,6 +86,7 @@ pub fn make(rest: &str) -> Option<String> {
 }
 
 // Changes the one event with this title from today on, "Dentist @ 2026-12-31 15:00" when there are more. With none or several the AI hears so and when they are, and nothing was changed.
+#[cfg(target_os = "macos")]
 fn change(title: &str, how: &str) -> Option<String> {
     let one = title.rsplit_once(" @ ").and_then(|(t, at)| Some((t, when(at).filter(|w| w.day.is_some() && w.end.is_none() && w.every.is_none())?)));
     let (title, pick) = one.map_or((title, String::new()), |(t, w)| {
@@ -92,6 +105,7 @@ fn change(title: &str, how: &str) -> Option<String> {
     })
 }
 
+#[cfg(target_os = "macos")]
 pub fn shift(rest: &str) -> Option<String> {
     let (title, at) = rest.rsplit_once(" = ")?;
     let w = when(at)?;
@@ -105,13 +119,14 @@ pub fn shift(rest: &str) -> Option<String> {
     change(title, moves.trim_end())
 }
 
+#[cfg(target_os = "macos")]
 pub fn rename(rest: &str) -> Option<String> {
     let (title, new) = rest.rsplit_once(" = ")?;
     let new = new.trim();
     if new.is_empty() { None } else { change(title, &format!("set summary of e to {}", mac::quote(new))) }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 

@@ -36,7 +36,7 @@ const COHERE: [&str; 1] = ["cohere-transcribe-2-q5_k.gguf"];
 
 fn find(names: &[&str]) -> Option<PathBuf> {
     let h = home();
-    let dirs = ["Library/Application Support/Dive/models", ".openclaw/models", ".voicemode/services/whisper/models"];
+    let dirs: &[&str] = if cfg!(windows) { &["AppData/Local/Dive/models", ".openclaw/models"] } else { &["Library/Application Support/Dive/models", ".openclaw/models", ".voicemode/services/whisper/models"] };
     names.iter().find_map(|n| dirs.iter().map(|d| h.join(d).join(n)).find(|p| p.exists()))
 }
 
@@ -60,6 +60,9 @@ fn window(wav: &[u8]) -> Option<u32> {
 }
 
 fn vad_model() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return find(&["ggml-silero-v6.2.0.bin"]);
+    }
     let p = home().join(".openclaw/models/ggml-silero-v6.2.0.bin");
     p.exists().then_some(p)
 }
@@ -78,7 +81,7 @@ const STOP: [&str; 3] = ["ggml-base.en.bin", "ggml-tiny.en.bin", "ggml-small.en.
 const SURE: f64 = -0.1;
 const SURE_WORD: f64 = 0.6;
 
-const NO_MODEL: &str = "No speech model found. Put a whisper ggml model in ~/Library/Application Support/Dive/models/";
+const NO_MODEL: &str = if cfg!(windows) { "No speech model found. Put a whisper ggml model in %LOCALAPPDATA%\\Dive\\models" } else { "No speech model found. Put a whisper ggml model in ~/Library/Application Support/Dive/models/" };
 
 impl Ears {
     pub fn start(&self) -> Result<(), String> {

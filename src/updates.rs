@@ -4,10 +4,13 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+const RELEASES: &str = "https://github.com/T3mplate01/Dive/releases";
+
 pub fn open() {
-    let _ = cmd("/usr/bin/open")
-        .arg("https://github.com/T3mplate01/Dive/releases")
-        .spawn();
+    #[cfg(target_os = "macos")]
+    let _ = cmd("/usr/bin/open").arg(RELEASES).spawn();
+    #[cfg(windows)]
+    let _ = crate::os::launch(RELEASES, None);
 }
 
 fn version(tag: &str) -> Option<[u32; 3]> {
@@ -24,7 +27,13 @@ fn version(tag: &str) -> Option<[u32; 3]> {
 }
 
 fn latest() -> Option<(String, bool)> {
+    #[cfg(target_os = "macos")]
     let mut c = cmd("/usr/bin/curl");
+    #[cfg(windows)]
+    let mut c = {
+        let windows = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
+        cmd(windows.join("System32").join("curl.exe").to_str()?)
+    };
     c.args([
         "-q",
         "--silent",

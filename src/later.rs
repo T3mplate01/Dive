@@ -1,10 +1,13 @@
 // What the user orders now for another moment: a time, something that happens on the Mac, or a word of their own for it.
-use crate::engine::{Shared, cmd, home, lock, one_line, own_dir, run};
+#[cfg(target_os = "macos")]
+use crate::engine::{cmd, run};
+use crate::engine::{Shared, home, lock, one_line, own_dir};
 use crate::quick::{self, Quick, World};
 use crate::noise::{self, Came};
 use crate::{gate, hand, ink, mac, mcp, paint, private, view, words};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+#[cfg(target_os = "macos")]
 use std::ffi::c_char;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,13 +27,29 @@ struct Tm {
     wday: i32,
     yday: i32,
     isdst: i32,
+    #[cfg(target_os = "macos")]
     gmtoff: i64,
+    #[cfg(target_os = "macos")]
     zone: *const c_char,
 }
 
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn localtime_r(at: *const i64, out: *mut Tm) -> *mut Tm;
     fn mktime(t: *mut Tm) -> i64;
+}
+
+#[cfg(windows)]
+unsafe extern "C" {
+    #[link_name = "_localtime64_s"]
+    fn localtime(out: *mut Tm, at: *const i64) -> i32;
+    #[link_name = "_mktime64"]
+    fn mktime(t: *mut Tm) -> i64;
+}
+
+#[cfg(windows)]
+unsafe fn localtime_r(at: *const i64, out: *mut Tm) {
+    unsafe { localtime(out, at) };
 }
 
 const DAYS: [&str; 7] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -1200,9 +1219,14 @@ fn ring(sh: &Arc<Shared>, times: usize) {
             if sh.halts.load(SeqCst) != halts {
                 return;
             }
-            let mut c = cmd("afplay");
-            c.arg("/System/Library/Sounds/Glass.aiff");
-            let _ = run(c, None, Duration::from_secs(5));
+            #[cfg(target_os = "macos")]
+            {
+                let mut c = cmd("afplay");
+                c.arg("/System/Library/Sounds/Glass.aiff");
+                let _ = run(c, None, Duration::from_secs(5));
+            }
+            #[cfg(windows)]
+            crate::wave::play(&PathBuf::from(std::env::var_os("windir").unwrap_or_default()).join("Media\\notify.wav"));
         }
     });
 }

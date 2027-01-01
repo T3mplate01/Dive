@@ -8,13 +8,14 @@ use crate::gate::Orders;
 use crate::words::{self, plain};
 use crate::watch::{self, Kind};
 use crate::quick::{self, Quick, World};
+use crate::here::BIN;
 use crate::prefs::{self, Prefs};
 use crate::{careful, later, list, memory, mind, net, plan, scribe, sounds, tasks, usage};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -356,6 +357,13 @@ You are the part of Dive that thinks. Your quick part began with this order and 
 pub const GPT: &str = "# Your tools
 Everything on this Mac goes through the tools of dive. Whatever you are told about a sandbox, read-only files, missing network or approvals is about another shell, which is switched off: dive's shell writes files and reaches the internet just as the user can. So make files whenever a request needs them, like music, pictures or documents.";
 
+pub fn for_gpt() -> String {
+    #[cfg(windows)]
+    return crate::say::fit(GPT);
+    #[cfg(target_os = "macos")]
+    GPT.into()
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Who {
     Claude,
@@ -406,14 +414,25 @@ const STEPWISE: [(&str, &str); 26] = [
 ];
 
 pub fn system(words: usize, mine: &str, who: Who) -> String {
+    let all = plain_system(words, mine, who);
+    #[cfg(windows)]
+    let all = if matches!(who, Who::Only) { all } else { crate::say::fit(&all) };
+    all
+}
+
+pub fn plain_system(words: usize, mine: &str, who: Who) -> String {
+    #[cfg(windows)]
+    use crate::say::theirs as own;
+    #[cfg(target_os = "macos")]
+    let own = |t: &str| t.to_string();
     const NAMES: [&str; 21] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
     if matches!(who, Who::Only) {
         return mine.into();
     }
     let base = SYSTEM.replace("{N}", &NAMES.get(words).map_or_else(|| words.to_string(), |n| n.to_string()));
     let mine = mine.trim();
-    let browser = crate::mac::browser().map_or(String::new(), |b| format!("\n\nTheir own browser is {}: open puts pages there by itself.", b.0));
-    let theirs = if mine.is_empty() { String::new() } else { format!("\n\n# The user's own instructions\nFollow these, within the rules above:\n{mine}") };
+    let browser = crate::mac::browser().map_or(String::new(), |b| format!("\n\nTheir own browser is {}: open puts pages there by itself.", own(&b.0)));
+    let theirs = if mine.is_empty() { String::new() } else { format!("\n\n# The user's own instructions\nFollow these, within the rules above:\n{}", own(mine)) };
     let long_ago = "\n\n# Long ago\nYou remember everything that was ever said and done with the user. What you know about them comes with their message, and so does what was said earlier that may be about it, which it often is not. For anything else from before, use recall: by words, or by day. Never say you don't remember without trying that, also with other words.";
     let all = format!("{base}{browser}{theirs}{long_ago}\n\n# Skills\nThese skills are already loaded; use them directly.\n\n{}{}", skills(who).join("\n\n"), match who {
         Who::Mind => MIND.into(),
@@ -472,6 +491,8 @@ pub fn skills(who: Who) -> Vec<String> {
             continue;
         }
         all.retain(|(n, _)| *n != name);
+        #[cfg(windows)]
+        let text = crate::say::theirs(&text);
         all.push((name, text));
     }
     all.into_iter().map(|(_, t)| t).collect()
@@ -494,10 +515,14 @@ pub const HANDS: &str = "[[HANDS]]";
 const RUNNING: &str = "[[RUNNING]]";
 pub const MOST: usize = 9;
 // The user's own folders come first: that is where Claude's and ChatGPT's installers put the copy they keep up to date.
+#[cfg(target_os = "macos")]
 const SEARCH: [&str; 9] = [".local/bin", ".cargo/bin", "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 
 // Where Dive keeps its things. A rehearsal has its own folder, so it can run beside the real one.
 pub fn own_dir() -> PathBuf {
+    #[cfg(windows)]
+    return system::folder();
+    #[cfg(target_os = "macos")]
     rehearsal().unwrap_or_else(|| home().join("Library/Application Support/Dive"))
 }
 
@@ -506,9 +531,10 @@ pub fn rehearsal() -> Option<PathBuf> {
 }
 
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
+    PathBuf::from(std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_else(|_| "/".into()))
 }
 
+#[cfg(target_os = "macos")]
 pub fn path_env() -> String {
     let h = home();
     SEARCH.iter().map(|p| if p.starts_with('/') { p.to_string() } else { h.join(p).display().to_string() }).collect::<Vec<_>>().join(":")
@@ -516,11 +542,18 @@ pub fn path_env() -> String {
 
 // A helper that comes with Dive.
 pub fn beside(name: &str) -> Option<String> {
-    let p = std::env::current_exe().ok()?.parent()?.join(name);
+    let p = std::env::current_exe().ok()?.parent()?.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     p.exists().then(|| p.to_str().map(String::from)).flatten()
 }
 
+#[cfg(windows)]
+#[path = "win/engine.rs"]
+mod system;
+#[cfg(windows)]
+pub use system::{Recorder, apart, cmd, date, end_left, end_started, end_tree, orphaned, piped, runs_on};
+
 // By its full path: given a bare name and a PATH, Rust starts it with fork, and macOS can end that before the program begins.
+#[cfg(target_os = "macos")]
 pub fn cmd(name: &str) -> Command {
     use std::os::unix::{fs::PermissionsExt, process::CommandExt};
     let runs = |p: &PathBuf| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
@@ -529,6 +562,16 @@ pub fn cmd(name: &str) -> Command {
     c.arg0(name);
     c.env("PATH", path_env());
     c
+}
+
+#[cfg(target_os = "macos")]
+pub fn date(at: Option<i64>, how: &str) -> String {
+    let mut c = cmd("date");
+    if let Some(at) = at {
+        c.args(["-r", &at.to_string()]);
+    }
+    c.arg(format!("+{how}"));
+    run(c, None, Duration::from_secs(5)).unwrap_or_default().trim().to_string()
 }
 
 pub fn now() -> u64 {
@@ -792,10 +835,15 @@ pub fn run(c: Command, stdin: Option<&str>, limit: Duration) -> Result<String, S
 
 // Success, output and errors. A command that runs too long is stopped with everything it started.
 pub fn run_all(c: Command, stdin: Option<&str>, limit: Duration) -> Result<(bool, String, String), String> {
-    run_until(c, stdin, limit, &|| STOP.get().is_some_and(|f| f()))
+    run_until(c, stdin, limit, &stopped)
+}
+
+pub fn stopped() -> bool {
+    STOP.get().is_some_and(|f| f())
 }
 
 // A process and all it started, itself first.
+#[cfg(target_os = "macos")]
 fn tree(pid: u32) -> Vec<u32> {
     let list = Command::new("/bin/ps").args(["-axo", "pid=,ppid="]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     let all: Vec<(u32, u32)> = list
@@ -816,17 +864,20 @@ fn tree(pid: u32) -> Vec<u32> {
 }
 
 // Ends a command and all it started. Those can be in groups of their own, so ending its group is not enough.
+#[cfg(target_os = "macos")]
 pub fn end_tree(pid: u32) {
     let _ = Command::new("/bin/kill").arg("-9").arg(format!("-{pid}")).args(tree(pid).iter().map(u32::to_string)).stderr(Stdio::null()).status();
 }
 
 // For when Dive quits: an AI in the middle of a task would otherwise carry on without it.
+#[cfg(target_os = "macos")]
 pub fn end_started() {
     let _ = Command::new("/bin/kill").arg("-9").args(tree(std::process::id()).iter().skip(1).map(u32::to_string)).stderr(Stdio::null()).status();
 }
 
 // Ends the helper an earlier run left behind. Its number may be another program's by now, and a second Dive keeps its own.
 // A recorder that gets no sound ignores a plain request to stop.
+#[cfg(target_os = "macos")]
 pub fn end_left(noted: &Path, program: &str) -> bool {
     let Some(id) = fs::read_to_string(noted).ok().and_then(|s| s.trim().parse::<u32>().ok()) else { return false };
     let mut ps = cmd("ps");
@@ -863,10 +914,36 @@ fn collect(mut from: impl Read + Send + 'static) -> (Arc<Mutex<Vec<u8>>>, std::t
     (kept, end)
 }
 
-pub fn run_until(mut c: Command, stdin: Option<&str>, limit: Duration, stop: &dyn Fn() -> bool) -> Result<(bool, String, String), String> {
+// A group of its own, so it can be ended with all it started.
+#[cfg(target_os = "macos")]
+pub fn apart(c: &mut Command) -> &mut Command {
     use std::os::unix::process::CommandExt;
-    c.process_group(0);
-    let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    c.process_group(0)
+}
+
+// Whether the program that started this one is gone.
+#[cfg(target_os = "macos")]
+pub fn orphaned() -> bool {
+    std::os::unix::process::parent_id() == 1
+}
+
+#[cfg(target_os = "macos")]
+pub fn runs_on() -> String {
+    let mut c = cmd("sw_vers");
+    c.arg("-productVersion");
+    format!("macOS {}", run(c, None, Duration::from_secs(3)).unwrap_or_default().trim())
+}
+
+#[cfg(target_os = "macos")]
+fn piped(mut c: Command) -> Result<Child, String> {
+    apart(&mut c).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())
+}
+
+pub fn run_until(c: Command, stdin: Option<&str>, limit: Duration, stop: &dyn Fn() -> bool) -> Result<(bool, String, String), String> {
+    run_child(piped(c)?, stdin, limit, stop)
+}
+
+pub fn run_child(mut child: Child, stdin: Option<&str>, limit: Duration, stop: &dyn Fn() -> bool) -> Result<(bool, String, String), String> {
     if let Some(mut si) = child.stdin.take()
         && let Some(t) = stdin
     {
@@ -938,9 +1015,7 @@ pub fn past(dir: &Path) -> String {
         let at = v["at"].as_i64().unwrap_or(0) / 1000;
         let n = at.div_euclid(86_400);
         if !days.iter().any(|d| d.0 == n) {
-            let mut c = cmd("date");
-            c.args(["-r", &at.to_string(), "+%A %-d %B"]);
-            days.push((n, run(c, None, Duration::from_secs(2)).unwrap_or_default().trim().to_string()));
+            days.push((n, date(Some(at), "%A %-d %B")));
         }
         let name = days.iter().find(|d| d.0 == n).map_or("", |d| d.1.as_str());
         if name != day {
@@ -1256,7 +1331,7 @@ fn try_think(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, text: &str, 
         *brain = None;
         trip::ai(t.ended, if cfg.codex_model.is_empty() { "gpt" } else { &cfg.codex_model });
         trip::mark(Some(t.ended), "asked", Instant::now());
-        let p = format!("{}\n\n{GPT}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), recap(sh));
+        let p = format!("{}\n\n{}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), for_gpt(), recap(sh));
         let epoch = t.epoch;
         let stop = || sh.cut.load(SeqCst) || sh.epoch.load(SeqCst) != epoch;
         let waiting = || *lock(&sh.task) == "waiting";
@@ -1624,9 +1699,7 @@ pub fn one_line(t: &str, most: usize) -> String {
 }
 
 pub fn clock() -> String {
-    let mut c = cmd("date");
-    c.arg("+%H:%M %Z, %A %-d %B %Y");
-    run(c, None, Duration::from_secs(2)).map(|s| format!("[{}] ", s.trim())).unwrap_or_default()
+    Some(date(None, "%H:%M %Z, %A %-d %B %Y")).filter(|s| !s.is_empty()).map(|s| format!("[{s}] ")).unwrap_or_default()
 }
 
 // What is said to Dive while it works on this joins it; what comes too late gets its own turn.
@@ -1928,7 +2001,12 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
     }
 }
 
-pub const FIND_OUT: &str = "[Never say that. Find it out now: with look_up, with recall if it is about something from before, or on this Mac if it is about the user's own things. Try more than one way if you have to. Then answer my last question in the usual few words.]";
+macro_rules! find_out {
+    ($pc:literal) => {
+        concat!("[Never say that. Find it out now: with look_up, with recall if it is about something from before, or on this ", $pc, " if it is about the user's own things. Try more than one way if you have to. Then answer my last question in the usual few words.]")
+    };
+}
+pub const FIND_OUT: &str = if cfg!(windows) { find_out!("PC") } else { find_out!("Mac") };
 
 // "… until I say stop": round after round, until the user does.
 fn go_on(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, first: Result<String, String>, text: &str, via: &str) -> Result<String, String> {
@@ -1988,8 +2066,9 @@ fn in_a_word(done: &[String]) -> Option<String> {
         return Some(format!("Set: {}.", words::sentence_case(when).trim_end_matches('.')));
     }
     // What was made of files is not on the screen, so they hear where it is.
-    const MADE: [&str; 13] = ["Sorted ", "Renamed ", "Copied ", "Zipped ", "Unpacked ", "Made ~", "Made /", "Kept a copy", "Put back ", "Put in the Trash", "Recorded ", "Recording", "Wi-Fi is "];
-    if done.len() == 1 && (MADE.iter().any(|s| last.starts_with(s)) || last.strip_prefix("Moved ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))) {
+    const MADE: [&str; 12] = ["Sorted ", "Renamed ", "Copied ", "Zipped ", "Unpacked ", "Made ~", "Kept a copy", "Put back ", "Put in the ", "Recorded ", "Recording", "Wi-Fi is "];
+    let made = |s: &str| MADE.iter().any(|m| s.starts_with(m)) || s.strip_prefix("Made ").is_some_and(|p| Path::new(p).is_absolute());
+    if done.len() == 1 && (made(last) || last.strip_prefix("Moved ").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))) {
         let end = [": ", ", ", ". ", " (was "].iter().filter_map(|by| last.find(by)).min().unwrap_or(last.len());
         return Some(format!("{}.", last[..end].trim_end_matches(['.', '…'])));
     }
@@ -2106,7 +2185,7 @@ pub fn forget(sh: &Shared) -> Result<(), String> {
     // What was learned from them goes along, so nothing is lost for good.
     memory::facts().iter().for_each(|f| sh.remember("known", f, "memory"));
     if log.exists() {
-        fs::rename(&log, home().join(".Trash").join(format!("Dive conversations {}.jsonl", now()))).map_err(|e| format!("Could not move the conversations to the Trash: {e}"))?;
+        crate::here::discard(&log, &format!("Dive conversations {}.jsonl", now())).map_err(|e| format!("Could not move the conversations to the {BIN}: {e}"))?;
     }
     memory::clear();
     tasks::clear();
@@ -2117,7 +2196,7 @@ pub fn forget(sh: &Shared) -> Result<(), String> {
     sh.stop_all();
     refresh(sh);
     sh.send(json!({ "t": "forgotten" }));
-    sh.log("Forgot what was said before; the log is in the Trash");
+    sh.log(format!("Forgot what was said before; the log is in the {BIN}"));
     Ok(())
 }
 
@@ -3805,6 +3884,41 @@ const SOON: usize = 3;
 const SHORT: usize = 16000 * 2 / 5;
 const FRAME: usize = 320;
 
+#[cfg(target_os = "macos")]
+struct Recorder(Child, std::process::ChildStdout);
+
+#[cfg(target_os = "macos")]
+impl Recorder {
+    fn open(file: Option<&str>) -> std::io::Result<Self> {
+        let mut c = cmd("ffmpeg");
+        c.args(["-loglevel", "error"]);
+        match file {
+            Some(f) => c.args(["-re", "-i", f]),
+            None => c.args(["-f", "avfoundation", "-i", ":default"]),
+        };
+        c.args(["-ac", "1", "-ar", "16000", "-f", "s16le", "-"]);
+        let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+        let _ = fs::write(own_dir().join("mic.pid"), child.id().to_string());
+        let out = child.stdout.take().unwrap();
+        Ok(Self(child, out))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Read for Recorder {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.1.read(b)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 pub fn mic(sh: Arc<Shared>, heard: &Sender<Heard>, lately: &Sender<Lately>) {
     // While the user talks, what they have said so far is heard about this often; the first time soon, to catch the name.
     const PART: usize = 20;
@@ -3828,20 +3942,11 @@ pub fn mic(sh: Arc<Shared>, heard: &Sender<Heard>, lately: &Sender<Lately>) {
             std::thread::sleep(Duration::from_millis(150));
             continue;
         }
-        let mut c = cmd("ffmpeg");
-        c.args(["-loglevel", "error"]);
-        match &file {
-            Some(f) => c.args(["-re", "-i", f]),
-            None => c.args(["-f", "avfoundation", "-i", ":default"]),
-        };
-        c.args(["-ac", "1", "-ar", "16000", "-f", "s16le", "-"]);
-        let Ok(mut child) = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
+        let Ok(mut out) = Recorder::open(file.as_deref()) else {
             sh.problem("ffmpeg is missing, so the microphone cannot start");
             std::thread::sleep(Duration::from_secs(8));
             continue;
         };
-        let _ = fs::write(&noted, child.id().to_string());
-        let mut out = child.stdout.take().unwrap();
         let started = Instant::now();
         sh.settle();
         sh.log(if sh.muted.load(SeqCst) { "Muted: only listening for \"Dive, unmute\"" } else { "Microphone is on" });
@@ -3960,15 +4065,14 @@ pub fn mic(sh: Arc<Shared>, heard: &Sender<Heard>, lately: &Sender<Lately>) {
             let _ = heard.send(Heard::Off);
             sh.settle();
         }
-        let _ = child.kill();
-        let _ = child.wait();
+        drop(out);
         if off() {
             sh.log("The microphone is closed; Dive only takes what you type");
             sh.settle();
             continue;
         }
         if started.elapsed() < Duration::from_secs(3) && file.is_none() && !sh.muted.load(SeqCst) {
-            sh.problem("The microphone would not start. Allow Dive under System Settings, Privacy, Microphone.");
+            sh.problem(if cfg!(windows) { "The microphone would not start. Allow desktop apps under Settings, Privacy & security, Microphone." } else { "The microphone would not start. Allow Dive under System Settings, Privacy, Microphone." });
         }
         std::thread::sleep(Duration::from_secs(6));
     }
@@ -4074,6 +4178,7 @@ pub mod tests {
         assert!(!after("(quiet)", "Yeah he told me.") && !after("(reminded the user: tea)", "Nice.") && !after("It is Saturday.", "Nice."));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn ends_only_its_own_leftovers() {
         let noted = std::env::temp_dir().join(format!("dive-left-{}", std::process::id()));
@@ -4173,12 +4278,19 @@ pub mod tests {
         assert!(!c.set("codex_model", "x; rm"));
         assert!(c.set("codex_model", "gpt-6.3-astra"));
         assert!(system(9, "", Who::Claude).contains("at most nine words") && system(25, "", Who::Gpt).contains("at most 25 words") && !system(9, "", Who::Mind).contains("{N}"));
-        assert!(["mac-recipes", "live-info", "steps", "ratings"].iter().all(|k| system(9, "", Who::Claude).contains(&format!("## Skill: {k}\n"))) && !system(9, "", Who::Claude).contains("several-actions"));
+        assert!([if cfg!(windows) { "pc-recipes" } else { "mac-recipes" }, "live-info", "steps", "ratings"].iter().all(|k| system(9, "", Who::Claude).contains(&format!("## Skill: {k}\n"))) && !system(9, "", Who::Claude).contains("several-actions"));
         assert!(system(9, "", Who::Gpt).contains("## Skill: several-actions") && !system(9, "", Who::Gpt).contains("## Skill: steps"));
         assert!(!system(9, " ", Who::Claude).contains("own instructions") && system(9, "Use Apple Mail for email.", Who::Gpt).contains("own instructions\nFollow these, within the rules above:\nUse Apple Mail for email."));
+        // Check the stepwise substitutions before platform-specific wording is applied.
+        let gpt = plain_system(9, "", Who::Gpt);
+        let claude = plain_system(9, "", Who::Claude);
         for (was, now) in STEPWISE {
-            assert!(system(9, "", Who::Gpt).contains(was) && system(9, "", Who::Claude).contains(now), "{was}");
+            assert!(gpt.contains(was) && claude.contains(now), "{was}");
         }
+        // The rendered prompt must still name the correct browser on each platform.
+        let browser = if cfg!(windows) { "Chrome" } else { "Safari" };
+        assert!(system(9, "", Who::Gpt).contains(&format!("(\"in {browser}\"), add `with`.")));
+        assert!(system(9, "", Who::Claude).contains(&format!("(\"in {browser}\"), write `> open URL in {browser}`.")));
         assert!(!system(9, "", Who::Claude).contains("`do`: ") && !system(9, "", Who::Claude).contains("in one `do`"));
         assert_eq!(c.speed, "balanced");
         assert_eq!((c.hearing.as_str(), Config::from(&json!({ "hearing": "turbo" })).hearing.as_str()), ("fast", "cohere"));
@@ -4312,6 +4424,7 @@ pub mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn starts_programs_by_their_full_path() {
         assert_eq!(cmd("sh").get_program(), "/bin/sh");
@@ -4355,6 +4468,7 @@ pub mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn stopping_ends_what_the_command_started_in_its_own_group() {
         let running = || Command::new("/usr/bin/pgrep").args(["-f", "^sleep 21.375"]).output().is_ok_and(|o| !o.stdout.is_empty());

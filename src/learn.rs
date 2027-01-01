@@ -171,7 +171,7 @@ fn hear(rx: &mpsc::Receiver<Touch>) {
 
 fn begin(sh: &Shared, name: Option<String>) -> Result<String, String> {
     if !mac::access().1 && !crate::mcp::dry() {
-        return Err("I can't see your clicks yet. Allow Dive under System Settings, Privacy & Security, Accessibility".into());
+        return Err(if cfg!(windows) { "I can't see your clicks yet" } else { "I can't see your clicks yet. Allow Dive under System Settings, Privacy & Security, Accessibility" }.into());
     }
     let (tx, rx) = mpsc::channel();
     *lock(&TOUCHED) = Some(tx);

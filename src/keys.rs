@@ -1,5 +1,7 @@
 // The shortcuts that work in every app, which the user can change or clear.
+#[cfg(target_os = "macos")]
 use crate::face::{Obj, objc_getClass, objc_msgSend, sel_registerName};
+#[cfg(target_os = "macos")]
 use crate::sight::tell;
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
@@ -19,24 +21,31 @@ pub fn fits(v: &str) -> bool {
     v.is_empty() || v.len() < 40 && read(v).is_some()
 }
 
+#[cfg(target_os = "macos")]
+const NAMED: [&str; 3] = ["Control", "Option", "Command"];
+#[cfg(windows)]
+const NAMED: [&str; 3] = ["Ctrl", "Alt", "Win"];
+
 // "ctrl+shift+KeyD" as people say it: "Control+Shift+D".
 pub fn said(v: &str) -> String {
     let part = |p: &str| match p {
-        "ctrl" => "Control".into(),
-        "alt" => "Option".into(),
+        "ctrl" => NAMED[0].into(),
+        "alt" => NAMED[1].into(),
         "shift" => "Shift".into(),
-        "cmd" => "Command".into(),
+        "cmd" => NAMED[2].into(),
         _ => p.trim_start_matches("Key").trim_start_matches("Digit").to_string(),
     };
     v.split('+').map(part).collect::<Vec<_>>().join("+")
 }
 
+#[cfg(target_os = "macos")]
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn CopySymbolicHotKeys(all: *mut Obj) -> i32;
 }
 
 // Whether macOS has a shortcut of its own on these keys, like Command+Space for Spotlight: that one can win.
+#[cfg(target_os = "macos")]
 pub fn systems(v: &str) -> bool {
     let said = said(v).to_lowercase();
     let Some((mods, key)) = said.rsplit_once('+') else { return false };
@@ -57,6 +66,14 @@ pub fn systems(v: &str) -> bool {
         tell!(all, c"release"; ());
         found
     }
+}
+
+// The ones Windows keeps for itself, or gives to nobody else while an app has them.
+#[cfg(windows)]
+pub fn systems(v: &str) -> bool {
+    let said = said(v).to_lowercase();
+    let held: Vec<&str> = said.split('+').collect();
+    held.contains(&"win") || ["alt+tab", "alt+shift+tab", "alt+escape", "alt+space", "alt+f4", "ctrl+escape", "ctrl+shift+escape", "ctrl+alt+delete", "ctrl+alt+tab"].contains(&said.as_str())
 }
 
 pub struct Keys {
@@ -86,7 +103,7 @@ impl Keys {
         if new.is_some() && new == self.held[1 - i] {
             return Err(format!("Dive already uses {}", said(v)));
         }
-        let all = self.all.as_ref().ok_or("macOS gives Dive no shortcuts")?;
+        let all = self.all.as_ref().ok_or(if cfg!(windows) { "Windows gives Dive no shortcuts" } else { "macOS gives Dive no shortcuts" })?;
         if let Some(k) = new {
             all.register(k).map_err(|_| format!("{} is taken by another app", said(v)))?;
         }
@@ -111,7 +128,7 @@ mod tests {
         for bad in ["Space", "KeyA", "shift+KeyA", "ctrl", "ctrl+", "ctrl+KeyA+KeyB", "ctrl+nonsense"] {
             assert!(!fits(bad), "{bad}");
         }
-        assert_eq!(said("ctrl+shift+KeyD"), "Control+Shift+D");
-        assert_eq!(said("cmd+Digit1"), "Command+1");
+        assert_eq!(said("ctrl+shift+KeyD"), format!("{}+Shift+D", NAMED[0]));
+        assert_eq!(said("cmd+Digit1"), format!("{}+1", NAMED[2]));
     }
 }

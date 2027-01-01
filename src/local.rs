@@ -6,7 +6,12 @@ use serde_json::{Value, json};
 use std::sync::{Arc, atomic::Ordering::SeqCst};
 use std::time::Duration;
 
+pub const AVAILABLE: bool = cfg!(target_os = "macos");
+
 pub fn on_first_launch(saved: &Value, known: bool) -> bool {
+    if !AVAILABLE {
+        return false;
+    }
     match saved["mode"].as_str() {
         Some(mode) => mode != "assistant",
         None => !known,
@@ -219,6 +224,7 @@ pub fn submit(sh: &Arc<Shared>, op: &str, value: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
     #[test]
     fn new_profiles_are_local_and_migrations_respect_choice() {
         assert!(on_first_launch(&json!({}), false));
@@ -226,6 +232,13 @@ mod tests {
         assert!(on_first_launch(&json!({"mode":"local"}), true));
         assert!(!on_first_launch(&json!({"mode":"assistant"}), false));
         assert!(on_first_launch(&json!({"mode":"unknown"}), true));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_uses_assistant_mode() {
+        assert!(!on_first_launch(&json!({}), false));
+        assert!(!on_first_launch(&json!({"mode":"local"}), true));
+        assert!(!prefs::fits("mode", "local"));
     }
     #[test]
     fn stop_interrupts_local_wait_and_unknown_commands_stay_local() {

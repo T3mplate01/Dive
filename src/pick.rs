@@ -6,6 +6,12 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(windows)]
+#[path = "win/pick.rs"]
+mod system;
+#[cfg(windows)]
+pub use system::choose;
+
 const MANY: usize = 200;
 // An upload may still read them for a while after the file window has closed.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
@@ -28,7 +34,7 @@ pub fn files(a: &Value) -> Result<Vec<PathBuf>, String> {
     if !gone.is_empty() {
         return Err(format!("Not there: {}. Look for the right path with the shell", gone.join(", ")));
     }
-    if let Some(p) = given.iter().find(|p| p.strip_prefix(crate::engine::home()).unwrap_or(p).components().any(|c| c.as_os_str().to_string_lossy().starts_with('.'))) {
+    if let Some(p) = given.iter().find(|p| p.strip_prefix(crate::engine::home()).unwrap_or(p).components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) || crate::files::veiled(p)) {
         return Err(format!("{} is a hidden file, which is not put into apps. Tell the user", p.display()));
     }
     let mut all = Vec::new();
@@ -38,7 +44,7 @@ pub fn files(a: &Value) -> Result<Vec<PathBuf>, String> {
             all.push(p);
             continue;
         }
-        let mut inside: Vec<PathBuf> = fs::read_dir(&p).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|f| f.is_file() && !name(f).starts_with('.')).collect();
+        let mut inside: Vec<PathBuf> = fs::read_dir(&p).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|f| f.is_file() && !name(f).starts_with('.') && !crate::files::veiled(f)).collect();
         inside.sort();
         all.extend(inside);
     }
@@ -72,7 +78,7 @@ pub fn copy(all: &[PathBuf], dir: &Path) -> Result<(), String> {
             to = dir.join(format!("{} {}", i + 1, name(p)));
         }
         if p.is_dir() {
-            let ok = std::process::Command::new("/bin/cp").arg("-cR").arg(p).arg(&to).status().is_ok_and(|s| s.success());
+            let ok = crate::files::duplicate("-cR", p, &to).unwrap_or(false);
             ok.then_some(()).ok_or(format!("Could not read {}", p.display()))?;
         } else {
             // On the same disk this takes no room: macOS shares the contents until one of them changes.
@@ -102,9 +108,11 @@ pub fn opened(stop: &dyn Fn() -> bool) -> Result<(), String> {
     if until(6000, stop, || ax::picker().is_some()) {
         return Ok(());
     }
-    Err(if stop() { STOPPED } else { "No file window was found. Take a screenshot, and call this again with where the app's own Import, Upload, Attach or Open button is. If you see one open, pick the file yourself with press_keys and type_text, one at a time: cmd+shift+g, cmd+a, the path, return, a screenshot, return" }.into())
+    let how = if cfg!(windows) { "alt+n, ctrl+a, the full path, return" } else { "cmd+shift+g, cmd+a, the path, return, a screenshot, return" };
+    Err(if stop() { STOPPED.into() } else { format!("No file window was found. Take a screenshot, and call this again with where the app's own Import, Upload, Attach or Open button is. If you see one open, pick the file yourself with press_keys and type_text, one at a time: {how}") })
 }
 
+#[cfg(target_os = "macos")]
 pub fn choose(all: &[PathBuf], stop: &dyn Fn() -> bool) -> Result<String, String> {
     let to = spot(all, &shelf())?;
     let key = |k: &str| if stop() { Err(STOPPED.to_string()) } else { mac::press_keys(k, 1).map(drop) };
@@ -173,8 +181,13 @@ mod tests {
         }
         assert!(files(&json!({ "files": [s(&a.join(".hidden"))] })).unwrap_err().contains("hidden"));
         // What cannot be read leaves nothing behind.
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(b.join("1 drums.mid"), fs::Permissions::from_mode(0o000)).unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(b.join("1 drums.mid"), fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        #[cfg(windows)]
+        fs::remove_file(b.join("1 drums.mid")).unwrap();
         let left = root.join("left");
         assert!(spot(&all, &left).is_err() && fs::read_dir(&left).unwrap().count() == 0);
         fs::remove_dir_all(&root).unwrap();

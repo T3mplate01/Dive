@@ -1,25 +1,17 @@
 // Sounds that are a moment to do something, like a snap or a knock, and words that count wherever in a sentence they are said.
 use crate::engine::lock;
-use crate::face::{Obj, objc_autoreleasePoolPop, objc_autoreleasePoolPush, objc_msgSend, sel_registerName};
-use crate::sight::{Kept, add_methods, class, tell};
 use crate::words;
 use std::collections::VecDeque;
-use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-#[link(name = "SoundAnalysis", kind = "framework")]
-unsafe extern "C" {
-    static SNClassifierIdentifierVersion1: Obj;
-}
+#[cfg_attr(windows, path = "win/noise.rs")]
+mod system;
+use system::{Listener, known};
 
 const RATE: f64 = 16000.0;
-const NONE: Obj = std::ptr::null_mut();
-// macOS looks at no less than half a second at a time; four looks in each keep the wait short.
-const WINDOW: i64 = 8000;
-const OVERLAP: f64 = 0.75;
 // shortcut: set without recordings of the user's own room, measure again when it misses or makes up sounds.
 const SURE: f64 = 0.7;
 const OVER: f64 = 0.3;
@@ -34,40 +26,6 @@ const NAMES: [(&str, &str); 44] = [
     ("tap on", "tap"), ("tap the", "tap"), ("thunder", "thunder"), ("rain", "rain"), ("music", "music"), ("sing", "singing"), ("hum", "humming"), ("yell", "yell"), ("scream", "screaming"),
     ("snor", "snoring"), ("car horn", "car_horn"), ("honk", "car_horn"), ("water", "water_tap_faucet"),
 ];
-
-pub fn text(t: &str) -> Obj {
-    let c = CString::new(t.replace('\0', "")).unwrap_or_default();
-    unsafe { tell!(class(c"NSString"), c"stringWithUTF8String:", c.as_ptr() => *const c_char; Obj) }
-}
-
-fn pooled<T>(f: impl FnOnce() -> T) -> T {
-    unsafe {
-        let pool = objc_autoreleasePoolPush();
-        let r = f();
-        objc_autoreleasePoolPop(pool);
-        r
-    }
-}
-
-fn request() -> Option<Kept> {
-    unsafe {
-        let r = tell!(class(c"SNClassifySoundRequest"), c"alloc"; Obj);
-        let r = tell!(r, c"initWithClassifierIdentifier:error:", SNClassifierIdentifierVersion1 => Obj, NONE => Obj; Obj);
-        (!r.is_null()).then_some(Kept(r))
-    }
-}
-
-fn known() -> &'static [String] {
-    static ALL: OnceLock<Vec<String>> = OnceLock::new();
-    ALL.get_or_init(|| pooled(|| unsafe {
-        let Some(r) = request() else { return Vec::new() };
-        let all = tell!(r.0, c"knownClassifications"; Obj);
-        (0..tell!(all, c"count"; usize)).map(|i| {
-            let t = tell!(all, c"objectAtIndex:", i => usize; Obj);
-            CStr::from_ptr(tell!(t, c"UTF8String"; *const c_char)).to_string_lossy().into_owned()
-        }).collect()
-    }))
-}
 
 // "I snap my fingers", "the doorbell rings", "knock": which sound that is.
 pub fn sound(said: &str) -> Option<&'static str> {
@@ -160,14 +118,11 @@ fn rises(on: &mut bool, sure: f64) -> bool {
     *on && !was
 }
 
-extern "C" fn found(_me: Obj, _sel: Obj, _request: Obj, result: Obj) {
+// How sure it is of each sound that is waited for, in what was heard last.
+fn judge(sure_of: impl Fn(&str) -> f64) {
     for (name, on) in &mut lock(&WANTED).sounds {
-        let sure = unsafe {
-            let c = tell!(result, c"classificationForIdentifier:", text(name) => Obj; Obj);
-            if c.is_null() { 0.0 } else { tell!(c, c"confidence"; f64) }
-        };
         // A clap in a video is not the user's.
-        if rises(on, sure) && !crate::echo::is(&lock(&RECENT), Instant::now()) {
+        if rises(on, sure_of(name)) && !crate::echo::is(&lock(&RECENT), Instant::now()) {
             came(Came::Sound(name.clone()));
         }
     }
@@ -175,49 +130,6 @@ extern "C" fn found(_me: Obj, _sel: Obj, _request: Obj, result: Obj) {
 
 // The last second, to compare with what the Mac itself plays.
 static RECENT: Mutex<Vec<i16>> = Mutex::new(Vec::new());
-
-fn observer() -> Obj {
-    static CLASS: OnceLock<usize> = OnceLock::new();
-    let c = *CLASS.get_or_init(|| add_methods(c"DiveNoise", Some(c"SNResultsObserving"), &[(c"request:didProduceResult:", found as *const c_void, c"v@:@@")]) as usize);
-    unsafe { tell!(c as Obj, c"new"; Obj) }
-}
-
-struct Listener {
-    analyzer: Kept,
-    format: Kept,
-    _observer: Kept,
-    at: i64,
-}
-
-impl Listener {
-    fn new() -> Option<Self> {
-        pooled(|| unsafe {
-            let format = tell!(class(c"AVAudioFormat"), c"alloc"; Obj);
-            let format = Kept(tell!(format, c"initStandardFormatWithSampleRate:channels:", RATE => f64, 1 => u32; Obj));
-            let analyzer = tell!(class(c"SNAudioStreamAnalyzer"), c"alloc"; Obj);
-            let analyzer = Kept(tell!(analyzer, c"initWithFormat:", format.0 => Obj; Obj));
-            let (request, observer) = (request()?, Kept(observer()));
-            tell!(request.0, c"setWindowDuration:", crate::sight::Time::of(WINDOW, RATE as i32) => crate::sight::Time; ());
-            tell!(request.0, c"setOverlapFactor:", OVERLAP => f64; ());
-            tell!(analyzer.0, c"addRequest:withObserver:error:", request.0 => Obj, observer.0 => Obj, NONE => Obj; bool).then_some(Self { analyzer, format, _observer: observer, at: 0 })
-        })
-    }
-
-    fn hear(&mut self, samples: &[i16]) {
-        pooled(|| unsafe {
-            let buffer = tell!(class(c"AVAudioPCMBuffer"), c"alloc"; Obj);
-            let buffer = Kept(tell!(buffer, c"initWithPCMFormat:frameCapacity:", self.format.0 => Obj, samples.len() as u32 => u32; Obj));
-            if buffer.0.is_null() {
-                return;
-            }
-            tell!(buffer.0, c"setFrameLength:", samples.len() as u32 => u32; ());
-            let to = *tell!(buffer.0, c"floatChannelData"; *const *mut f32);
-            samples.iter().enumerate().for_each(|(i, s)| *to.add(i) = f32::from(*s) / 32768.0);
-            tell!(self.analyzer.0, c"analyzeAudioBuffer:atAudioFramePosition:", buffer.0 => Obj, self.at => i64; ());
-            self.at += samples.len() as i64;
-        });
-    }
-}
 
 fn listen(rx: &Receiver<Vec<i16>>) {
     const PIECE: usize = 1600;

@@ -684,6 +684,10 @@ pub struct Focus {
     pub picks: bool,
 }
 
+#[cfg(windows)]
+#[path = "win/gate.rs"]
+mod system;
+
 const CHATS: &[&str] = &["messages", "whatsapp", "discord", "slack", "telegram", "signal", "teams", "messenger", "instagram", "wechat", "line", "viber", "skype", "snapchat", "facebook", "linkedin", "reddit", "twitter", "tiktok"];
 
 const MAILERS: &[&str] = &["thunderbird", "airmail", "mimestream", "superhuman", "spark", "mailspring", "postbox", "protonmail", "fastmail", "roundcube", "canary", "mailmate"];
@@ -704,6 +708,10 @@ pub fn mails(tool: &str, a: &Value, f: &Focus) -> bool {
             let t = s("script") + &s("command");
             let named = apps(&t);
             let runs = |c: &str| t.split(|x: char| x.is_whitespace() || "/;|&()`".contains(x)).any(|w| w == c);
+            #[cfg(windows)]
+            if system::mails(&t) {
+                return true;
+            }
             named.iter().any(|n| near_mail(n, ""))
                 || ["smtplib", "smtp://", "smtps://", ".sendmail("].iter().any(|p| t.contains(p))
                 || tool == "shell" && ["mail", "mailx", "mutt", "sendmail", "msmtp", "swaks"].iter().any(|c| runs(c))
@@ -729,7 +737,10 @@ pub fn keys(combo: &str, f: &Focus) -> Option<(Kind, String)> {
     if held && (enter || (has(&["shift"]) && has(&["d"]) && f.app == "Mail")) {
         return Some((Kind::Send, format!("{combo}, which sends")));
     }
-    if held && has(&["shift"]) && has(&["delete", "backspace"]) {
+    if cfg!(windows) && !held && has(&["shift"]) && has(&["delete", "del"]) && !["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(&f.role.as_str()) {
+        return Some((Kind::Delete, "the keys that delete for good, without the Recycle Bin".into()));
+    }
+    if cfg!(target_os = "macos") && held && has(&["shift"]) && has(&["delete", "backspace"]) {
         return Some((Kind::Delete, "the shortcut that empties the Trash".into()));
     }
     if held || has(&["shift", "opt", "option", "alt"]) {
@@ -766,6 +777,10 @@ fn apps(t: &str) -> Vec<String> {
 
 fn types_keys(t: &str) -> bool {
     let t = t.to_lowercase();
+    #[cfg(windows)]
+    if system::types_keys(&t) {
+        return true;
+    }
     t.contains("keystroke") || t.contains("key code")
 }
 
@@ -797,8 +812,14 @@ fn applescript(t: &str, f: &Focus) -> Option<(Kind, String)> {
     if named.is_empty() || named.iter().any(|n| n.eq_ignore_ascii_case(&f.app)) { keys("return", f) } else { None }
 }
 
+const FOLDERS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
 fn shell(t: &str, f: &Focus) -> Option<(Kind, String)> {
     let low = t.to_lowercase();
+    #[cfg(windows)]
+    if let Some(k) = system::shell(&low, f) {
+        return Some(k);
+    }
     if low.contains("osascript") {
         let loose = low.replace("\\\"", "\"").replace('\'', "\n");
         if list(&loose).iter().any(|w| w == "send") {
@@ -813,7 +834,7 @@ fn shell(t: &str, f: &Focus) -> Option<(Kind, String)> {
     }
     for part in low.split([';', '|', '&', '\n', '(', ')', '`']) {
         let toks: Vec<&str> = part.split_whitespace().skip_while(|t| t.contains('=') || ["then", "do", "else", "nohup", "time", "exec", "command", "npx", "bunx"].contains(t)).collect();
-        let Some(first) = toks.first().map(|t| t.rsplit('/').next().unwrap_or(t)) else { continue };
+        let Some(first) = toks.first().map(|t| t.rsplit(FOLDERS).next().unwrap_or(t).trim_end_matches(".exe")) else { continue };
         let has = |all: &[&str]| toks.iter().any(|t| all.contains(t));
         let here = toks.iter().any(|t| ["localhost", "127.0.0.1", "[::1]"].iter().any(|h| t.contains(h)));
         let sends = match first {
@@ -833,6 +854,8 @@ fn shell(t: &str, f: &Focus) -> Option<(Kind, String)> {
         }
         let scratch = |t: &&&str| ["/tmp/", "/private/tmp/", "$tmpdir", "/var/folders/"].iter().any(|p| t.trim_matches(['"', '\'']).starts_with(p));
         let gone = match first {
+            // Windows has its own, seen to above.
+            _ if cfg!(windows) => false,
             "rm" | "unlink" | "shred" | "srm" => toks.iter().skip(1).filter(|t| !t.starts_with('-')).any(|t| !scratch(&t)),
             "find" => has(&["-delete"]) || has(&["rm"]),
             _ => false,
@@ -849,7 +872,11 @@ pub fn types(tool: &str, a: &Value) -> bool {
     let s = |k: &str| a[k].as_str().unwrap_or("");
     match tool {
         // For any other key it makes no difference where it goes.
-        "press_keys" => s("keys").to_lowercase().split('+').any(|k| ["cmd", "command", "ctrl", "control", "return", "enter", "space"].contains(&k.trim())),
+        "press_keys" => {
+            let keys = s("keys").to_lowercase();
+            let has = |all: &[&str]| keys.split('+').any(|k| all.contains(&k.trim()));
+            has(&["cmd", "command", "ctrl", "control", "return", "enter", "space"]) || cfg!(windows) && has(&["shift"]) && has(&["delete", "del"])
+        }
         "type_text" => s("text").contains('\n'),
         "applescript" => types_keys(s("script")),
         "shell" => types_keys(s("command")),
@@ -1314,7 +1341,7 @@ mod tests {
         }
         assert_eq!(is("shell", json!({ "command": "rm ~/Desktop/a.txt" }), &[], &f("")), Some(Kind::Delete));
         assert_eq!(is("applescript", json!({ "script": "tell application \"Finder\" to empty trash" }), &[], &f("")), Some(Kind::Delete));
-        for fine in ["ls ~/Downloads", "curl -s https://example.com", "mv ~/Desktop/a ~/.Trash/", "rsync -a ~/x ~/y", "vercel logs", "rm /tmp/x", "git status", "curl -d a http://localhost:3000"] {
+        for fine in ["ls ~/Downloads", "curl -s https://example.com", "mv ~/Desktop/a ~/.Trash/", "rsync -a ~/x ~/y", "vercel logs", if cfg!(windows) { "rm $env:TEMP\\x" } else { "rm /tmp/x" }, "git status", "curl -d a http://localhost:3000"] {
             assert_eq!(is("shell", json!({ "command": fine }), &[], &f("")), None, "{fine}");
         }
         assert_eq!(is("applescript", json!({ "script": "tell application \"Notes\" to make new note with properties {body:\"send this\"}" }), &[], &f("")), None);

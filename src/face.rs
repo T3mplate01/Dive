@@ -1,8 +1,18 @@
+#[cfg(target_os = "macos")]
 use crate::engine::{cmd, run};
+#[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
+#[cfg(windows)]
+#[path = "win/face.rs"]
+mod system;
+#[cfg(windows)]
+use system::find;
+
+#[cfg(target_os = "macos")]
 pub type Obj = *mut c_void;
 
 #[repr(C)]
@@ -14,9 +24,11 @@ pub struct Rect {
     pub h: f64,
 }
 
+#[cfg(target_os = "macos")]
 #[link(name = "Vision", kind = "framework")]
 unsafe extern "C" {}
 
+#[cfg(target_os = "macos")]
 #[link(name = "objc")]
 unsafe extern "C" {
     pub fn sel_registerName(name: *const c_char) -> Obj;
@@ -27,6 +39,7 @@ unsafe extern "C" {
 }
 
 // The faces macOS finds in a picture, as shares of its width and height from the top left.
+#[cfg(target_os = "macos")]
 fn find(picture: &Path) -> Vec<Rect> {
     let Ok(path) = CString::new(picture.to_string_lossy().as_bytes()) else { return Vec::new() };
     unsafe {
@@ -86,10 +99,15 @@ pub fn close_ups(picture: &Path, dir: &Path) -> Vec<CloseUp> {
         .enumerate()
         .filter_map(|(i, r)| {
             let file = dir.join(format!("face-{}-{}.jpg", std::process::id(), i + 1));
+            #[cfg(windows)]
+            system::cut(picture, *r, wide, &file)?;
+            #[cfg(target_os = "macos")]
+            {
             let mut c = cmd("ffmpeg");
             c.args(["-loglevel", "error", "-y", "-i"]).arg(picture);
             c.args(["-vf", &format!("crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4},scale={wide}:-2:flags=lanczos", r.w, r.h, r.x, r.y), "-frames:v", "1", "-q:v", "2"]).arg(&file);
             run(c, None, Duration::from_secs(10)).ok()?;
+            }
             Some(CloseUp { file, at: (r.x + r.w / 2.0, r.y + r.h / 2.0) })
         })
         .collect()
