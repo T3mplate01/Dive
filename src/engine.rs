@@ -141,7 +141,7 @@ impl Config {
             "fast_mode" => ["on", "off"].contains(&v),
             "effort" => ["none", "low", "medium", "high"].contains(&v),
             "words" => v.parse::<usize>().is_ok_and(|n| (3..=60).contains(&n)),
-            "hearing" => ["fast", "cohere", "turbo"].contains(&v),
+            "hearing" => ["fast", "nano", "cohere", "turbo"].contains(&v),
             "listen" => ["smart", "name"].contains(&v),
             "speed" => ["deliberate", "balanced", "fast"].contains(&v),
             "instructions" | "private_apps" => v.chars().count() <= INSTRUCTIONS_MAX,
@@ -4295,6 +4295,9 @@ pub mod tests {
         assert_eq!(c.speed, "balanced");
         assert_eq!((c.hearing.as_str(), Config::from(&json!({ "hearing": "turbo" })).hearing.as_str()), ("fast", "cohere"));
         assert!(c.set("hearing", "cohere") && !c.set("hearing", "large") && Config::from(&c.json()).hearing == "cohere");
+        assert!(c.set("hearing", "nano") && !c.set("hearing", "musci") && !c.set("hearing", "ark"));
+        assert_eq!(Config::from(&c.json()).hearing, "nano");
+        assert!(c.set("hearing", "fast"));
         assert!(c.set("speed", "fast") && !c.set("speed", "warp"));
         assert!(!c.set("fast_mode", "off") && c.set("fast_mode", "on") && !c.set("fast_mode", "2x") && Config::from(&c.json()).fast_mode == "on");
         assert!(c.set("instructions", "Call me \"boss\".") && !c.set("instructions", "Call me \"boss\".") && !c.set("instructions", &"x".repeat(1501)));
@@ -4860,7 +4863,7 @@ pub mod tests {
         assert!(!bye_words("Say bye to grandma for me") && !bye_words("That's all I needed to know about it"));
     }
 
-    // DIVE_CLIPS=<file>, DIVE_HEARING=fast or cohere, DIVE_DIR=<folder>, with listen and crispasr beside the test program: what all of hearing makes of each recording.
+    // DIVE_CLIPS=<file>, DIVE_HEARING=fast, nano or cohere, DIVE_DIR=<folder>, with listen and crispasr beside the test program: what all of hearing makes of each recording.
     // A line is a recording (16 kHz, one channel), and after a tab what macOS's recognizer made of it; without that it hears it here, at the speed of speech.
     #[test]
     #[ignore]
@@ -4869,8 +4872,11 @@ pub mod tests {
         sh.ears.start().unwrap();
         sh.guard.start_guard().unwrap();
         sh.second.start().unwrap();
-        if std::env::var("DIVE_HEARING").unwrap() == "cohere" {
-            sh.cohere.start_cohere().unwrap();
+        let profile = std::env::var("DIVE_HEARING").unwrap();
+        match profile.as_str() {
+            "fast" => {},
+            "nano" | "cohere" => sh.cohere.start_cohere(&profile).unwrap(),
+            _ => panic!("DIVE_HEARING must be fast, nano or cohere"),
         }
         while !sh.second.ready() {
             std::thread::sleep(Duration::from_millis(5));

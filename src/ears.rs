@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 pub struct Ears {
     port: Mutex<Option<u16>>,
     child: Mutex<Option<Child>>,
+    cohere_profile: Mutex<Option<String>>,
 }
 
 // How a multilingual model heard a clip: the language it picked, how likely English was, and its own words.
@@ -33,6 +34,15 @@ const GUARD: [&str; 3] = ["ggml-base.bin", "ggml-small.bin", "ggml-tiny.bin"];
 
 const FAST: [&str; 4] = ["ggml-small.en.bin", "ggml-base.en.bin", "ggml-small.bin", "ggml-base.bin"];
 const COHERE: [&str; 1] = ["cohere-transcribe-2-q5_k.gguf"];
+const NANO: [&str; 1] = ["cohere-transcribe-2-nano-q5_k.gguf"];
+
+fn cohere_files(profile: &str) -> Option<&'static [&'static str]> {
+    match profile {
+        "nano" => Some(&NANO),
+        "cohere" => Some(&COHERE),
+        _ => None,
+    }
+}
 
 fn find(names: &[&str]) -> Option<PathBuf> {
     let h = home();
@@ -40,8 +50,8 @@ fn find(names: &[&str]) -> Option<PathBuf> {
     names.iter().find_map(|n| dirs.iter().map(|d| h.join(d).join(n)).find(|p| p.exists()))
 }
 
-pub fn has_cohere() -> bool {
-    find(&COHERE).is_some() && beside("crispasr").is_some()
+pub fn has_cohere_model(profile: &str) -> bool {
+    cohere_files(profile).and_then(find).is_some() && beside("crispasr").is_some()
 }
 
 fn model() -> Option<PathBuf> {
@@ -90,8 +100,9 @@ impl Ears {
     }
 
     // Beside the small one, which hears along while the user is still talking, this one decides what is in doubt.
-    pub fn start_cohere(&self) -> Result<(), String> {
-        let m = find(&COHERE).ok_or("its model is missing")?;
+    pub fn start_cohere(&self, profile: &str) -> Result<(), String> {
+        let files = cohere_files(profile).ok_or("unknown speech model")?;
+        let m = find(files).ok_or("its model is missing")?;
         let tool = beside("crispasr").ok_or("its program is missing")?;
         let mut c = cmd(&tool);
         c.arg("--server").arg("-m").arg(m).args(["--backend", "cohere_v2", "-l", "en"]);
@@ -99,7 +110,13 @@ impl Ears {
             // The first clip takes more than a second, and one that is only silence is not worked on.
             let buzz: Vec<i16> = (0..16000).map(|i| (i % 100) * 40).collect();
             let _ = cohere(port, &crate::engine::wav(&buzz), Duration::from_secs(20));
-        })
+        })?;
+        *lock(&self.cohere_profile) = Some(profile.into());
+        Ok(())
+    }
+
+    pub fn using_cohere(&self, profile: &str) -> bool {
+        self.ready() && !self.died() && lock(&self.cohere_profile).as_deref() == Some(profile)
     }
 
     // The smallest one only listens for "stop" while Dive is at work.
@@ -176,6 +193,7 @@ impl Ears {
 
     pub fn stop(&self) {
         *lock(&self.port) = None;
+        *lock(&self.cohere_profile) = None;
         if let Some(mut c) = lock(&self.child).take() {
             let _ = c.kill();
             let _ = c.wait();
@@ -197,6 +215,7 @@ impl Ears {
         let heard = cohere(port, wav, limit);
         if heard.is_err()
             && t0.elapsed() >= limit
+            && *lock(&self.port) == Some(port)
             && let Some(c) = lock(&self.child).as_mut()
         {
             let _ = c.kill();
@@ -320,6 +339,20 @@ mod tests {
         });
         assert_eq!(e.decide(&clip, LATE).as_deref(), Some("Open Safari."));
         e.stop();
+    }
+
+    #[test]
+    fn cohere_profiles_have_distinct_weights_and_track_the_running_server() {
+        assert_eq!(cohere_files("nano").unwrap(), &["cohere-transcribe-2-nano-q5_k.gguf"]);
+        assert_eq!(cohere_files("cohere").unwrap(), &["cohere-transcribe-2-q5_k.gguf"]);
+        assert!(["fast", "musci", "ark"].iter().all(|p| cohere_files(p).is_none()));
+        let e = Ears::default();
+        assert!(!e.using_cohere("nano"));
+        *lock(&e.port) = Some(1);
+        *lock(&e.cohere_profile) = Some("nano".into());
+        assert!(e.using_cohere("nano") && !e.using_cohere("cohere"));
+        e.stop();
+        assert!(!e.using_cohere("nano") && lock(&e.cohere_profile).is_none());
     }
 
     #[test]
