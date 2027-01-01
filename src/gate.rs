@@ -355,6 +355,7 @@ struct Rule {
 
 #[derive(Clone, Debug, Default)]
 pub struct Orders {
+    confirmed: Option<(Kind, Instant)>,
     ordered: Vec<Kind>,
     // Yes to an amount, which paying needs on top of the order.
     agreed: bool,
@@ -415,6 +416,7 @@ impl Orders {
 
     // Something the user said to Dive; it joins the request under way or starts a new one.
     pub fn hear(&mut self, text: &str, joins: bool) {
+        self.confirmed = None;
         self.before = None;
         self.before = Some(Box::new(self.clone()));
         let question = self.question.take().filter(|(_, at)| at.elapsed() < ANSWER).map(|q| q.0);
@@ -433,6 +435,9 @@ impl Orders {
             if refuses(text) {
                 self.ban(k, text);
             } else if agrees(text) {
+                if !text.trim_end().ends_with('?') && matches!(s.as_str(), "yes" | "ja" | "yes please" | "go ahead" | "do it") {
+                    self.confirmed = Some((k, Instant::now()));
+                }
                 self.open(k);
                 self.agreed |= k == Kind::Pay;
                 if k == Kind::Delete {
@@ -553,6 +558,17 @@ impl Orders {
         asked(sentence).is_some_and(|k| self.banned.iter().any(|b| b.0 == k))
     }
 
+    // Live actions require a separate, recent answer. A direct command alone
+    // cannot approve a second action or waive the payment check.
+    pub fn confirmed_action(&mut self, k: Kind, mail: bool) -> Result<(), String> {
+        self.may(k)?;
+        if !self.confirmed.is_some_and(|(kind, at)| kind == k && at.elapsed() < ANSWER) {
+            return Err(format!("Not done. Leave the action ready. Ask the user to confirm the exact target and amount if applicable. Wait for a separate yes. {}", k.ask()));
+        }
+        self.confirmed = None;
+        self.may_in(k, mail)
+    }
+
     // Mail waits until the user has said to send it, whatever else they ordered.
     pub fn may_in(&mut self, k: Kind, mail: bool) -> Result<(), String> {
         if k == Kind::Send && mail && !self.sends && !self.banned.iter().any(|b| b.0 == k) {
@@ -649,11 +665,10 @@ pub fn label(text: &str) -> Option<Kind> {
     (!back && (sends.contains(&first) || w.len() <= 4 && w.contains(&"send"))).then_some(Kind::Send)
 }
 
-// A question of macOS itself is the user's to answer, yes or no. Only the microphone they always want on.
+// A question of macOS itself is the user's to answer, yes or no.
 pub fn answers(button: &str, texts: &[String]) -> Option<(Kind, String)> {
     let asked = texts.iter().max_by_key(|t| t.len()).map(|t| t.chars().take(160).collect::<String>()).unwrap_or_default();
-    let microphone = asked.to_lowercase().contains("microphone") && ["allow", "ok", "okay"].contains(&plain(button).as_str());
-    (!microphone).then(|| (Kind::Allow, format!("\"{button}\" in the question \"{asked}\"")))
+    Some((Kind::Allow, format!("\"{button}\" in the question \"{asked}\"")))
 }
 
 // Where a key press lands.
@@ -874,6 +889,21 @@ pub fn action(tool: &str, a: &Value, under: &[String], f: &Focus) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sensitive_actions_need_a_fresh_separate_yes() {
+        let mut o = super::Orders::default();
+        o.hear("Send it", false);
+        assert!(o.confirmed_action(super::Kind::Send, false).is_err());
+        o.said("Send it?");
+        o.hear("Yes.", false);
+        assert!(o.confirmed_action(super::Kind::Pay, false).is_err());
+        assert!(o.confirmed_action(super::Kind::Send, false).is_ok());
+        assert!(o.confirmed_action(super::Kind::Send, false).is_err());
+        o.said("Send it?");
+        o.hear("Yes but wait", false);
+        assert!(o.confirmed_action(super::Kind::Send, false).is_err());
+    }
+
     use super::*;
 
     #[test]
@@ -1164,7 +1194,7 @@ mod tests {
         let asks = |button: &str, text: &str| answers(button, &["Allow".into(), text.into()]);
         let record = "“Zoom” would like to record this computer's screen.";
         assert!(asks("Allow", record).is_some_and(|a| a.0 == Kind::Allow && a.1.contains("Zoom")) && asks("Don't Allow", record).is_some());
-        assert!(asks("OK", "“Zoom” would like to access the microphone.").is_none() && asks("Don't Allow", "“Zoom” would like to access the microphone.").is_some());
+        assert!(asks("OK", "“Zoom” would like to access the microphone.").is_some() && asks("Don't Allow", "“Zoom” would like to access the microphone.").is_some());
         assert!(after(&["Open Zoom"]).may(Kind::Allow).unwrap_err().contains("Allow it?"));
         for said in [&["Allow it"][..], &["Open Zoom", "DIVE: Allow Zoom to record the screen?", "Yes."], &["Click allow"]] {
             assert!(after(said).may(Kind::Allow).is_ok(), "{said:?}");
