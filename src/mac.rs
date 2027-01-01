@@ -1536,7 +1536,7 @@ mod tests {
         assert_eq!(find_app_in(&l, "code").unwrap().0, "Visual Studio Code");
         assert_eq!(find_app_in(&l, "xcode").unwrap().0, "Xcode");
         assert!(find_app_in(&l, "the door").is_none());
-        let mut l2 = l.clone();
+        let mut l2 = l;
         l2.push(("com.avast.av.uninstaller".into(), PathBuf::from("/Library/x/com.avast.av.uninstaller.app")));
         assert!(find_app_in(&l2, "com").is_none());
         assert_eq!(find_app_in(&l2, "com.avast.av.uninstaller").unwrap().0, "com.avast.av.uninstaller");

@@ -378,9 +378,9 @@ mod tests {
         let p = |url: &str, title: &str| (url.to_string(), title.to_string());
         let (bot, live, panel) = (p("https://www.chess.com/play/computer", "Against the Computer - Chess.com"), p("https://www.chess.com/game/live/1", "Chess: a vs b - Chess.com"), p("chrome-extension://x", "Comet"));
         let window = "Against the Computer - Chess.com - Comet";
-        assert_eq!(playing(window, &[panel.clone(), bot.clone()]), Ok(Some(&bot)));
+        assert_eq!(playing(window, &[panel, bot.clone()]), Ok(Some(&bot)));
         // Two games side by side, or one beside the page the window is named after.
-        assert!(playing(window, &[bot.clone(), live.clone()]).is_err() && playing("News - Comet", &[p("https://a.nl", "News"), live]).is_err());
+        assert!(playing(window, &[bot, live.clone()]).is_err() && playing("News - Comet", &[p("https://a.nl", "News"), live]).is_err());
         assert!(playing(window, &[]).is_err() && playing(window, &[p("", "")]).is_err());
         assert_eq!(playing("How to win on Chess.com - YouTube - Comet", &[p("https://www.youtube.com/watch", "How to win on Chess.com - YouTube")]), Ok(None));
         assert_eq!(playing("New Tab - Comet", &[]), Ok(None));

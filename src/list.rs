@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(same(std::slice::from_ref(&moved), &was).unwrap().at[1], 160.0);
         assert_eq!(same(&[moved.clone(), was.clone()], &was).unwrap().at[1], 100.0);
         // Two alike, and neither is where it was: clicking either would be a guess.
-        assert!(same(&[moved.clone(), thing(What::Button, "Add", [300.0, 100.0, 40.0, 20.0])], &was).is_none());
+        assert!(same(&[moved, thing(What::Button, "Add", [300.0, 100.0, 40.0, 20.0])], &was).is_none());
         assert!(same(&[thing(What::Button, "Remove", was.at)], &was).is_none() && same(&[thing(What::Field, "Add", was.at)], &was).is_none());
     }
 }

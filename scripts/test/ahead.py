@@ -1,6 +1,6 @@
 # An order that is said with a pause in it, and a stand-in for Claude that wants to act 50 ms after it is asked: what belongs to a wrong early start must never get through.
 #   python3 scripts/test/ahead.py        about a minute, nothing on the Mac is touched, no account is used
-import json,os,re,shutil,socket,subprocess,sys,tempfile,threading,time
+import json,os,shutil,subprocess,sys,tempfile,threading,time
 HERE=os.path.dirname(os.path.abspath(__file__)); DIVE=os.path.abspath(os.environ.get("DIVE",HERE+"/../../target/release/dive"))
 FAKE='''#!/usr/bin/env python3
 import json,os,socket,sys,threading,time

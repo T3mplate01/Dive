@@ -241,7 +241,7 @@ pub fn slide(name: &str, to: Option<f64>, percent: Option<f64>) -> Result<String
 
 // All the text of the page in the window in front, also what is out of sight.
 pub fn page(most: usize) -> Result<(String, String), String> {
-    crate::list::front_area().map_err(|e| e.to_string())?;
+    crate::list::front_area()?;
     let (app, win) = window().ok_or("There is no window in front")?;
     let mut web = None;
     through(win, Duration::from_millis(1500), &mut |e, role| {

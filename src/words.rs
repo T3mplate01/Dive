@@ -78,6 +78,9 @@ pub fn question(s: &str) -> bool {
     }
     let w = core(s);
     let Some(first) = w.first() else { return false };
+    if w == ["why"] {
+        return true;
+    }
     // "When it says done, …" is no question; "when is", "when does" and "when will" are.
     const HELPS: [&str; 18] = ["is", "are", "was", "were", "do", "does", "did", "will", "would", "can", "could", "should", "has", "have", "had", "am", "may", "shall"];
     if first == "when" && w.get(1).is_some_and(|n| !HELPS.contains(&n.as_str())) && !s.trim_end().ends_with('?') {
@@ -1257,6 +1260,14 @@ mod tests {
     #[test]
     fn asks_the_part_that_did_it() {
         assert!(hands("Did you send the email?") && hands("Have you finished that?") && !hands("What are you doing?") && !hands("Who did the Mona Lisa?"));
+    }
+
+    #[test]
+    fn standalone_why_goes_to_the_question_handler() {
+        for q in ["why", "Why?", "WHY.", "Hey Dive, why?"] {
+            assert_eq!(apart(q), Some((vec![q.to_owned()], String::new())));
+        }
+        assert_eq!(apart("Open."), None);
     }
 
     #[test]
