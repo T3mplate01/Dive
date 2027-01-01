@@ -1,56 +1,55 @@
 # Dive in 15 seconds
 
-The animation opens on a silver wave set into a blue disc. Original violin, piano and bass accompany the entire film. Commands appear as text. There is no speech.
+The Dive disc spins and turns edge-on to form the I in DIVE. The soundtrack features violin, piano and bass. The examples appear as text with no narration.
 
-**0.00–1.50** • Dive
+## 0.00–1.79 • DIVE
 
-## 1.50–3.50 • Just ask.
+Voice + text for macOS.
 
-**VOICE + TEXT** “Hey Dive…”
+## 1.79–3.29 • Hey Dive
 
-- Speak once in English or Dutch
-- Type or say instant local commands
-- Dictation · Live captions · English wake phrase
+A microphone swings across the words. Its sound bars expand to fill the screen.
 
-## 3.50–5.50 • Take control.
+- Speak once in English or Dutch.
+- Instant local commands, dictation, live captions and the English wake phrase.
 
-**MAC CONTROL** “Open Notes.”
+## 3.29–4.79 • Open Notes
 
-- Apps · Windows · Tabs · Web search
-- Click, drag, scroll, type or press keys
-- Saved layouts · Media · Volume · Settings
+Windows stack under a pointer. A click sends out a ripple.
 
-## 5.50–7.50 • See clearly.
+- Apps, tabs, web search and window layouts.
+- Click, drag, scroll, type or press keys. Control playback, volume and settings.
 
-**SCREEN + CAMERA** “Where’s the Share button?”
+## 4.79–7.17 • Where’s Share?
 
-- Point, draw and teach step by step
-- Watch live · Capture · Record · Take photos
-- Overlay text · Mask · Recolor · Apply filters
+The camera moves through a lens. Focus brackets frame the Share button.
 
-## 7.50–9.50 • Sort it out.
+- Screen and camera. Point, draw and guide me.
+- Live view, screenshots, recording, photos, masks, text overlays and color filters.
 
-**FILES + MEDIA** “Sort a folder.”
+## 7.17–9.08 • Sort
 
-- Find, rename, import and archive files
-- Edit text and media · Merge PDFs
-- Clipboard · Move history · Undo the last move
+Files tumble into a folder.
 
-## 9.50–11.50 • Run routines.
+- Find, rename, import and archive files. Use the clipboard or undo the last supported move.
+- Edit text and media, merge PDFs and review move history.
 
-**AUTOMATION** “Start my work session.”
+## 9.08–11.13 • Work mode
 
-- Notes · Reminders · Timers · Memory
-- Custom commands · Repeat · Wait for changes
-- Shortcuts · Shell · AppleScript · Background tasks
+A clock spins forward. A check appears over the dial.
 
-## 11.50–13.50 • You decide.
+“Start my work session.”
 
-**PRIVACY + AI** “Stop.”
+- Custom commands, Shortcuts, timers and memory.
+- Notes, reminders, repeat and wait for changes.
+- Background tasks, shell commands and AppleScript.
 
-- Local · Apple Intelligence · Claude · ChatGPT
-- Permissions · Approvals · Mute · Mic off
-- Activity · Private apps · History · Appearance
+## 11.13–13.50 • Stop. Your call.
+
+The screen turns red. A lock drops into place.
+
+- Local, Apple Intelligence, Claude and ChatGPT.
+- Permissions, approvals, mute, mic off, private apps, activity, history and appearance.
 
 ## 13.50–15.00 • Dive
 
