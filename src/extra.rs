@@ -286,9 +286,10 @@ mod tests {
             assert!(NAMES.contains(&name));
             for d in t["inputSchema"]["properties"]["do"]["enum"].as_array().unwrap() {
                 let a = json!({ "do": d });
-                let known = if in_app(name, &a) { continue } else { act(name, &a) };
-                // Each of them is there; most then ask for what is missing.
-                if ["undo", "busy", "speed", "apps", "login", "wifi", "big", "list", "close_same"].contains(&d.as_str().unwrap()) { continue }
+                // Never invoke operations that can touch the desktop, inspect
+                // real accounts or run a network speed test without arguments.
+                if in_app(name, &a) || ["undo", "busy", "speed", "apps", "login", "wifi", "big", "list", "close_same"].contains(&d.as_str().unwrap()) { continue }
+                let known = act(name, &a);
                 assert!(!known.unwrap().unwrap_err().starts_with("Unknown"), "{name} {d}");
             }
         }

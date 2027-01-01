@@ -64,6 +64,7 @@ pub fn serve(sh: Arc<Shared>) {
         }
         match mac::may_see().and_then(|()| Sight::open(EVERY, true)) {
             Ok(feed) => {
+                sh.send(json!({"t":"screenFeed","on":true}));
                 let (mut checked, bar) = (Instant::now(), mac::visible().1);
                 loop {
                     match feed.next(EVERY) {
@@ -92,6 +93,7 @@ pub fn serve(sh: Arc<Shared>) {
                         }
                     }
                 }
+                sh.send(json!({"t":"screenFeed","on":false}));
                 lock(&VIEW).last = None;
             }
             Err(e) => {

@@ -247,6 +247,9 @@ impl Claude {
     }
 
     pub fn show(&mut self, text: &str, mut all: Vec<Value>) -> Result<(), String> {
+        if let Some(sh) = crate::aside::APP.get() {
+            crate::local::status(sh, if all.is_empty() { "Sending context to Claude" } else { "Sending images to Claude" });
+        }
         self.shots += all.len();
         self.held[2].fetch_add(all.iter().filter_map(|p| p["source"]["data"].as_str()).map(str::len).sum(), SeqCst);
         let text = if self.quick { text.replace(crate::list::BY_NUMBER, crate::list::BY_NAME) } else { text.into() };
@@ -362,6 +365,9 @@ pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: 
         let file = work.join(format!("picture-{i}.jpg"));
         std::fs::write(&file, j).map_err(|e| e.to_string())?;
         c.arg("-i").arg(file);
+    }
+    if let Some(sh) = crate::aside::APP.get() {
+        crate::local::status(sh, if jpegs.is_empty() { "Sending context to ChatGPT" } else { "Sending images to ChatGPT" });
     }
     let mut child = c.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not start ChatGPT: {e}"))?;
     if let Some(mut stdin) = child.stdin.take() {
