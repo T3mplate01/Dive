@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dive — Your Mac. Your voice. Your AI.</title>
+<meta name="description" content="A voice and text assistant for macOS. Start locally with English or Dutch commands, then connect Claude or ChatGPT if you need more.">
+<style>
+:root{color-scheme:dark;--paper:#f6f7ff;--muted:#b3b8cc;--aqua:#8bece4;--line:#ffffff22;--night:#090b13}
+*{box-sizing:border-box}
+body{margin:0;background:var(--night);color:var(--paper);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+a{color:inherit;text-underline-offset:5px;text-decoration-color:#696e84}
+a:hover,summary:hover{color:var(--aqua)}
+a:focus-visible,summary:focus-visible,video:focus-visible{outline:3px solid var(--aqua);outline-offset:6px}
+nav,main,footer{width:min(1210px,88%);margin:auto}
+nav,footer,.links,.brand,.actions{display:flex;align-items:center;gap:26px}
+nav,footer{justify-content:space-between;padding:27px 0;font-size:15px}
+nav a,.actions a{text-decoration:none}
+.brand{font-size:23px;letter-spacing:-.02em;font-weight:650;gap:10px}
+.brand svg{width:34px}
+.hero{min-height:640px;display:grid;grid-template-columns:4fr 5fr;gap:6%;align-items:center;padding:80px 0 100px;position:relative}
+.hero:before{content:"";position:absolute;inset:-72px -6% 0;z-index:-1;background:radial-gradient(ellipse at 70% 50%,#163e574d,transparent 58%),radial-gradient(ellipse at 48% 45%,#634cb643,transparent 52%)}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(62px,6.85vw,104px);font-weight:620;letter-spacing:-.035em;word-spacing:.04em;line-height:.98;margin:24px 0 28px}
+h1 span{display:block;color:#a89eff;background:linear-gradient(110deg,#bca7ff 6%,#6fe8ed 73%);background-clip:text;-webkit-text-fill-color:transparent}
+p,figcaption,footer{color:var(--muted)}
+.intro{max-width:392px}
+.kicker{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:650;color:var(--aqua)}
+.actions{margin-top:30px;font-size:15px;font-weight:550;flex-wrap:wrap}
+.primary{padding:13px 22px;background:var(--paper);color:#141628;border-radius:100px}
+.primary:hover{background:var(--aqua);color:#141628}
+video{display:block;width:100%;border-radius:18px;border:1px solid #ffffff36;box-shadow:0 32px 80px #0007,0 0 84px #6e6af725;background:#090a10;aspect-ratio:1100/808}
+figcaption{font-size:13px;margin:17px auto 0;max-width:500px;text-align:center}
+section,footer{border-top:1px solid var(--line)}
+section{padding:76px 0}
+h2{font-size:clamp(35px,4.2vw,64px);letter-spacing:-.028em;line-height:1.04;font-weight:570;margin:14px 0 42px}
+.columns{display:grid;grid-template-columns:repeat(3,1fr);gap:5%}
+h3{font-size:21px;font-weight:550;letter-spacing:-.035em;margin:0 0 12px}
+.columns p{font-size:16px}
+em{display:block;font:14px ui-monospace,Menlo,monospace;color:#afa7f9;margin:0 0 25px}
+.faq{display:grid;grid-template-columns:5fr 6fr;gap:5%}
+details{border-bottom:1px solid var(--line);padding:19px 0}
+summary{cursor:pointer;font-size:19px;font-weight:520}
+details p{font-size:16px;margin:13px 0}
+footer{padding-bottom:42px}
+@media(max-width:900px){.hero,.faq{grid-template-columns:1fr;gap:42px}.hero{padding:44px 0 64px}h1{font-size:clamp(48px,14vw,86px)}.intro{max-width:530px}.columns{grid-template-columns:1fr;gap:38px}em{margin-bottom:10px}section{padding:54px 0}.faq{gap:0}.faq h2{margin-bottom:18px}footer{align-items:flex-start;flex-direction:column}.links,.actions{gap:18px}.links{font-size:14px;flex-wrap:wrap}}
+@media(max-width:520px){nav .links a:first-child{display:none}.brand{font-size:21px}nav{gap:10px}video{border-radius:11px}.actions{font-size:14px}figcaption{text-align:left}}
+</style>
+</head>
+<body>
+<nav aria-label="Main"><a class="brand" href="#"><svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="wave" x2="1" y2="1"><stop stop-color="#ae94ff"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><circle cx="50" cy="50" r="48" fill="url(#wave)"/><path d="M14 55C26 40 38 40 50 55S74 70 86 55" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/></svg>Dive</a>
+<div class="links"><a href="#commands">Commands</a><a href="#setup">Setup</a><a href="https://github.com/T3mplate01/Dive">GitHub ↗</a></div></nav>
+<main>
+<div class="hero">
+<div><p class="kicker">macOS &nbsp; / &nbsp; Developer preview</p>
+<h1>Your Mac.<br>Your voice.<span>Your AI.</span></h1>
+<p class="intro">Open your work apps in one go, find a button or sort a folder. Start with a typed command and keep the microphone off.</p>
+<div class="actions"><a class="primary" href="#setup">Try Dive on Mac</a><a href="https://github.com/T3mplate01/Dive/releases">Releases ↗</a></div></div>
+<figure><video controls playsinline preload="metadata" poster="media/local.png" src="media/dive.mp4" aria-label="Silent 30-second Dive walkthrough"></video><figcaption>30 seconds in Local mode. The test session simulates app launches and screen controls. Dive sorts and restores five sample files.</figcaption></figure>
+</div>
+<section id="commands">
+<p class="kicker">Everyday commands</p><h2>Start with something small.</h2>
+<div class="columns">
+<article><em>01 / Routine</em><h3>“Start my work session.”</h3><p>Choose up to six apps in Details. A single phrase opens the group without a cloud model.</p></article>
+<article><em>02 / Screen help</em><h3>“Where is the Share button?”</h3><p>Give Dive Accessibility access to point out a named control in your active window. You make the click.</p></article>
+<article><em>03 / Nederlands</em><h3>“Hoe laat is het?”</h3><p>Try Dutch by typing, or choose Nederlands and use Speak once if your Mac supports on-device recognition.</p></article>
+</div></section>
+<section class="faq" id="setup">
+<div><p class="kicker">Getting started</p><h2>Before you install.</h2></div>
+<div>
+<details open><summary>Where can I get Dive?</summary><p>The preview is available to <a href="https://github.com/T3mplate01/Dive/blob/launch-preview/CONTRIBUTING.md">build from source</a>. A notarized public installer is pending. Check <a href="https://github.com/T3mplate01/Dive/releases">GitHub Releases</a> for downloads.</p></details>
+<details><summary>What stays on my Mac?</summary><p>New profiles start in Local mode. You can type without an account or use on-device speech. Assistant mode can share prompts, screen images, files and previous context with Claude or ChatGPT. <a href="PRIVACY.md">Read the privacy guide</a>.</p></details>
+<details><summary>How do I stop or undo an action?</summary><p>Use Stop or press ⌘ ⇧ . in Dive. After sorting, choose Undo file move to restore the most recent batch. Some actions, including sending a message, cannot be undone.</p></details>
+<details><summary>How can I give feedback?</summary><p>Tell us what you tried and what happened. Use sample data and remove personal information before <a href="https://github.com/T3mplate01/Dive/issues/new/choose">opening an issue</a>.</p></details>
+</div></section>
+</main>
+<footer><span>© 2026–2027 T3mplate01</span><div class="links"><a href="media/setup.png">First launch</a><a href="media/settings.png">Settings</a><a href="https://github.com/T3mplate01/Dive/blob/launch-preview/LICENSE">License</a></div></footer>
+</body></html>

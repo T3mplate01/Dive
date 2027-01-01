@@ -23,7 +23,7 @@ fn around(sh: &Shared, at: u64) -> String {
 fn text(sh: &Shared, note: &str, at: u64) -> String {
     let mut set = lock(&sh.cfg).json();
     // Their own words and places are nobody else's business.
-    ["instructions", "private_apps", "folder"].iter().for_each(|k| drop(set.as_object_mut().map(|s| s.remove(*k))));
+    ["instructions", "private_apps", "folder", "routine"].iter().for_each(|k| drop(set.as_object_mut().map(|s| s.remove(*k))));
     let part = if at > 0 { around(sh, at) } else { String::new() };
     format!("# Problem with Dive\n\n{note}\n\nDive {} on {}, {}\n\nSettings: {set}\n\n{part}\nNo sound or pictures are in this report. Read it before you give it to anybody: it holds what was said.\n", env!("CARGO_PKG_VERSION"), crate::engine::runs_on(), lock(&sh.provider))
 }

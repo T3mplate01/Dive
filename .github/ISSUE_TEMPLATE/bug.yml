@@ -1,0 +1,37 @@
+name: Bug report
+description: Help reproduce a problem in Dive.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Remove names, private text, paths and credentials. Report sensitive problems privately using SECURITY.md.
+  - type: input
+    id: mac
+    attributes:
+      label: Dive version, macOS version and chip
+      placeholder: "0.1.0, macOS 26, M2"
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Local
+        - Assistant with Claude
+        - Assistant with ChatGPT
+        - Installation or setup
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce with made-up examples
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true

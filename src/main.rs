@@ -29,6 +29,7 @@ mod keys;
 mod later;
 mod learn;
 mod list;
+mod local;
 mod login;
 #[cfg_attr(windows, path = "win/mac.rs")]
 mod mac;
@@ -72,6 +73,7 @@ mod start;
 mod tabs;
 mod tasks;
 mod trip;
+mod updates;
 mod usage;
 mod view;
 mod watch;
@@ -103,6 +105,7 @@ enum Ev {
     Shortcut(String, String),
     Menu(String),
     Folder,
+    SortFolder,
     // Dive's hands get the keyboard from the open field, or give it back.
     Lend(bool),
     // Typing at the logo: opens the field or closes it.
@@ -131,14 +134,26 @@ pub fn save(sh: &Shared, look: Option<&str>) {
 
 fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
     let v = m["v"].as_str().unwrap_or("").to_string();
-    match m["a"].as_str().unwrap_or("") {
+    let action = m["a"].as_str().unwrap_or("");
+    match action {
+        "checkRelease" => updates::check(sh.clone()),
+        "releases" => updates::open(),
+        "send" | "speak" | "undo" if sh.local => local::submit(sh, action, v),
+        "sort" if sh.local => drop(proxy.send_event(Ev::SortFolder)),
+        "login" | "logout" | "browser" | "mute" | "go_on" if sh.local => {},
+        "config" if sh.local && matches!(m["k"].as_str(), Some("voice" | "hearing")) => {},
         "ready" => {
             let look = std::fs::read_to_string(sh.dir.join("settings.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v["look"].as_str().map(String::from));
-            sh.send(json!({ "t": "init", "provider": *lock(&sh.provider), "muted": sh.muted.load(SeqCst), "history": recent(&sh.dir, 160).into_iter().filter(|h| h["who"] != "did").collect::<Vec<_>>(), "look": look.unwrap_or_else(|| "new".into()) }));
+            sh.send(json!({ "t": "init", "provider": *lock(&sh.provider), "muted": sh.muted.load(SeqCst), "history": if sh.local { Vec::new() } else { recent(&sh.dir, 160).into_iter().filter(|h| h["who"] != "did").collect::<Vec<_>>() }, "look": look.unwrap_or_else(|| "new".into()) }));
             send_config(sh);
             send_access(sh);
             *lock(&sh.state) = String::new();
             sh.set_state(sh.idle());
+            if prefs::is(sh, "updates", "on") { updates::check(sh.clone()); }
+            if sh.local {
+                sh.send(json!({"t":"undoable","text":files::last_move()}));
+                return;
+            }
             let sh = sh.clone();
             std::thread::spawn(move || {
                 login::push(&sh);
@@ -262,7 +277,7 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere() }));
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere() }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
@@ -307,10 +322,12 @@ fn shared(emit: engine::Emit, dir: std::path::PathBuf, jobs: mpsc::Sender<Job>, 
     let past = engine::past(&dir);
     // Who used Dive before this knew of a guide needs none.
     let known = saved["provider"].is_string() || dir.join("history.jsonl").exists();
+    let local = local::on_first_launch(&saved, known) && engine::rehearsal().is_none();
     Arc::new(Shared {
+        local,
         emit,
         dir,
-        muted: AtomicBool::new(saved["muted"].as_bool().unwrap_or(false)),
+        muted: AtomicBool::new(saved["muted"].as_bool().unwrap_or(!known && local)),
         busy: AtomicBool::new(false),
         hearing: AtomicBool::new(false),
         cut: AtomicBool::new(false),
@@ -329,6 +346,13 @@ fn shared(emit: engine::Emit, dir: std::path::PathBuf, jobs: mpsc::Sender<Job>, 
         notes: Mutex::new(Vec::new()),
         cfg: Mutex::new({
             let mut c = Config::from(&saved);
+            if local {
+                c.set("mode", "local");
+            }
+            if !known && local {
+                c.set("voice", "off");
+                c.set("listen", "name");
+            }
             if known && saved["guided"].is_null() {
                 c.set("guided", "yes");
             }
@@ -641,15 +665,22 @@ fn main() {
     }
 
     {
-        begin(&sh, rx, asked);
+        if sh.local {
+            let s = sh.clone();
+            std::thread::spawn(move || engine::mouth(s));
+            let f = sh.clone();
+            std::thread::spawn(move || field::serve(&f));
+        } else {
+            begin(&sh, rx, asked);
+        }
         let r = sh.clone();
-        std::thread::spawn(move || paint::get_ready(&r));
+        if !sh.local { std::thread::spawn(move || paint::get_ready(&r)); }
         let p = Mutex::new(event_loop.create_proxy());
         let o = sh.clone();
         std::thread::spawn(move || hand::hover(&o, move |layer, pass| drop(lock(&p).send_event(if layer { Ev::Pass(pass) } else { Ev::Through(pass) }))));
         let x = sh.clone();
         let l = sh.clone();
-        std::thread::spawn(move || mac::watch(Box::new(move || engine::esc_stop(&x)), |t| l.log(t)));
+        if !sh.local { std::thread::spawn(move || mac::watch(Box::new(move || engine::esc_stop(&x)), |t| l.log(t))); }
         let on = |ok| if ok { "on" } else { "off" };
         let (screen, control) = mac::access();
         sh.log(format!("Permissions: Accessibility {}, Screen Recording {}", on(control), on(screen)));
@@ -680,7 +711,7 @@ fn main() {
                 if prefs::is(&sh, "logo", "hidden") {
                     prefs::change(&sh, "logo", "shown");
                 }
-                if name == "key_write" || prefs::is(&sh, "voice", "off") {
+                if sh.local || name == "key_write" || prefs::is(&sh, "voice", "off") {
                     write_at_logo(&island, &isle, !field::open());
                 } else {
                     engine::toggle_talk(&sh);
@@ -697,6 +728,10 @@ fn main() {
                 };
                 sh.send(json!({ "t": "shortcut", "k": name, "text": text }));
             }
+            Event::UserEvent(Ev::SortFolder) => {
+                let sh = sh.clone();
+                start::pick_folder(move |v| local::submit(&sh, "sort", v));
+            }
             Event::UserEvent(Ev::Folder) => {
                 let sh = sh.clone();
                 start::pick_folder(move |v| {
@@ -706,6 +741,7 @@ fn main() {
             Event::UserEvent(Ev::Menu(id)) => match id.as_str() {
                 "do-stop" => handle(&sh, &own, &json!({ "a": "stop" })),
                 "do-type" => write_at_logo(&island, &isle, true),
+                "do-mute" if sh.local => {},
                 "do-mute" if sh.muted.load(SeqCst) => engine::unmute(&sh),
                 "do-mute" => engine::mute(&sh),
                 "do-logo" => {
