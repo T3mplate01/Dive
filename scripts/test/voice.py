@@ -1,7 +1,7 @@
 # Speaks sentences into a file with this Mac's own voices and lets Dive hear that instead of the microphone. Prints what it would show; nothing on the Mac is touched.
 #   python3 scripts/test/voice.py SECONDS "Daniel|Open my downloads folder.|3" "Karen|Stop.|2"      voice | sentence | silence after it
 # Uses the user's own Claude account for whatever needs the AI.
-import subprocess,sys,os,json,time,wave,tempfile,shutil,threading
+import subprocess,sys,os,json,wave,tempfile,shutil,threading
 HERE=os.path.dirname(os.path.abspath(__file__))
 binary,secs=os.environ.get("DIVE",os.path.join(HERE,"../../target/release/dive")),float(sys.argv[1])
 d=tempfile.mkdtemp(prefix="dive-voice-")

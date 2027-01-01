@@ -11,7 +11,6 @@ def rr_dist(x, y):
     qx, qy = abs(x - CX) - hx, abs(y - CY) - hy
     return math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - R
 def f(u): return 55 - 15 * math.sin(math.pi * (u - 14) / 36)
-def fp(u): return -15 * math.pi / 36 * math.cos(math.pi * (u - 14) / 36)
 PTS = [(14 + i * 0.05, f(14 + i * 0.05)) for i in range(1441)]
 def wave_dist(u, v):
     if u < 8 or u > 92 or abs(v - 55) > 22: return 99.0

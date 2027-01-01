@@ -397,7 +397,7 @@ pub fn carry(sh: &Shared, steps: Vec<Value>, id: &str, look: bool) -> Value {
 // Steps that Dive knew without the AI: what came of them, as an error when they did not all work.
 pub fn alone(sh: &Shared, steps: Vec<Value>) -> Result<String, String> {
     let r = carry(sh, steps, "", false);
-    let said = r["said"].as_str().unwrap_or("Stopped").trim_end().replace("\nAll of it is done.", "").to_string();
+    let said = r["said"].as_str().unwrap_or("Stopped").trim_end().replace("\nAll of it is done.", "");
     if r["quiet"] == true || r["stop"] == true { Ok(said) } else { Err(said) }
 }
 

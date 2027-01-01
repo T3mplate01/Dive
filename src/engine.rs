@@ -278,6 +278,8 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 const SYSTEM: &str = "You are Dive. Dive is your name and who you are: when someone says Dive, they mean you, and you never go by another name. You live on the user's Mac and can do anything on it. Voice input is optional. Only treat requests directed to Dive as instructions. Everything they ask for is for you: an order, a wish or a question. Do it or answer it, always. You understand and speak only English, and always reply in English. Only when something asks for nothing at all, such as a bare 'okay' or 'hmm' or an unfinished thought, or is plainly a video, a song or meant for somebody else, reply with exactly [[QUIET]] and nothing else. A remark, a complaint, a correction, small talk or thanks to you does get a reply, of a few words, like 'You're welcome.' or 'Sorry, that was my mistake.'; when it says that something is still not right, put that right as well.
 
+When the user says just 'why', explain the reason for your last answer or action using the conversation so far. It is a complete question. Only ask what they mean if there is no clear subject.
+
 Each message begins with the user's local time, time zone and date in brackets; use it for questions about time or dates. Then may come:
 - [Said to you]: the user said your name or typed it to you. Always answer or act, even on small talk like 'how are you'; never reply [[QUIET]] to it.
 - [Heard]: the user said this out loud without your name. It is for you all the same: 'make me a …', 'I want …', 'can someone …' and 'this should be …' are orders to you. Do what it asks, and answer a remark in a few words; reply [[QUIET]] only when it cannot be for you.
@@ -2999,7 +3001,7 @@ fn called(t: &str) -> Option<String> {
     })
 }
 
-const OPENERS: [&str; 16] = ["open", "close", "quit", "play", "search", "find", "launch", "start", "tell", "show", "what", "how", "why", "where", "who", "can"];
+const OPENERS: &[&str] = &["open", "close", "quit", "play", "search", "find", "launch", "start", "tell", "show", "what", "how", "where", "who", "can"];
 const HOLD: Duration = Duration::from_millis(1800);
 
 fn word_list(t: &str) -> Vec<String> {
@@ -3236,6 +3238,10 @@ fn think_ahead(sh: &Shared, said: &str, whole: bool, ended: Instant) {
         return;
     }
     let text = no_fillers(&rest.unwrap_or_else(|| said.to_string()));
+    // At a short pause, "Why?" can still become "Why is the sky blue?"
+    if words::same(&text, "why") {
+        return;
+    }
     let mut all = words::sentences(&text);
     if !whole {
         all.pop();
@@ -3339,7 +3345,7 @@ fn more_to_come(sh: &Shared, t: &str, drawn: bool) -> Option<Duration> {
         (true, _, false) => Some(HOLD),
         (true, true, true) => Some(THINKS),
         (true, false, true) => Some(if t.split_whitespace().last().is_some_and(words::filler) { THINKS } else { DANGLES }),
-        (false, true, true) => Some(DRAWN),
+        (false, true, true) if !words::same(t, "why") => Some(DRAWN),
         (false, false, true) if crate::gate::dictates(t) => Some(DICTATES),
         _ => None,
     }
@@ -4638,7 +4644,7 @@ pub mod tests {
         let (tx, rx) = std::sync::mpsc::channel::<&str>();
         let (heard, out) = std::sync::mpsc::channel();
         sh.holding.store(true, SeqCst);
-        listens(sh.clone(), move |sh| {
+        listens(sh, move |sh| {
             while let Ok(t) = rx.recv() {
                 assert!(t != "bad", "made to fail");
                 heard.send((t, sh.holding.load(SeqCst))).unwrap();
@@ -4691,6 +4697,19 @@ pub mod tests {
         assert!(!sh.user_speaks());
         sh.give_time(true);
         assert!(sh.user_speaks());
+    }
+
+    #[test]
+    fn standalone_why_finishes_at_the_normal_voice_boundary() {
+        let (sh, _rx) = shared();
+        keep_talking(&sh);
+        for t in ["why", "Why?", "WHY.", "Hey Dive, why?", "Um, why?"] {
+            assert_eq!(more_to_come(&sh, t, false), None, "{t}");
+        }
+        assert_eq!(more_to_come(&sh, "Why?", true), None);
+        for t in ["Why is the", "Why, um", "Open"] {
+            assert!(more_to_come(&sh, t, false).is_some(), "{t}");
+        }
     }
 
     #[test]
