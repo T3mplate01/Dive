@@ -3,9 +3,9 @@
   <h1>Dive</h1>
   <strong>Your Mac. Your voice. Your AI.</strong>
   <p>Open your work apps, find a button or sort a folder. Start with a typed command, without an account or a microphone.</p>
-  <p><a href="docs/media/dive.mp4"><strong>Watch the 30-second demo</strong></a> · <a href="#try-dive">Try Dive</a> · <a href="https://github.com/T3mplate01/Dive/releases">Releases</a> · <a href="https://github.com/T3mplate01/Dive/issues/new/choose">Feedback</a></p>
-  <a href="docs/media/dive.mp4"><img src="docs/media/local.png" alt="Dive in Local mode finding Share and opening a work session" width="760"></a>
-  <p><sub>Recorded in Dive’s test interface. App launches and screen controls are simulated. File sorting, undo and cancellation run on sample data.</sub></p>
+  <p><a href="docs/media/dive.mp4"><strong>Watch Dive in 15 seconds</strong></a> · <a href="#try-dive">Try Dive</a> · <a href="https://github.com/T3mplate01/Dive/releases">Releases</a> · <a href="https://github.com/T3mplate01/Dive/issues/new/choose">Feedback</a></p>
+  <a href="docs/media/dive.mp4"><img src="docs/media/cover.jpg" alt="Play the animated Dive overview with music" width="760"></a>
+  <p><sub>Animated overview with music · <a href="docs/DEMO.md">Read the feature list</a> · <a href="docs/media/walkthrough.mp4">Watch the 30-second test walkthrough</a></sub></p>
 </div>
 
 ## Try Dive
@@ -17,7 +17,7 @@
 3. In **Details**, set the apps in your work session. Try **Start my work session** or **Start mijn werksessie**.
 4. To try voice, choose English or Nederlands, then click **Speak once**. On-device speech availability varies by Mac and language.
 
-[First-run guide](docs/media/setup.png) · [Settings screenshot](docs/media/settings.png) · [Compatibility and privacy](docs/PRIVACY.md)
+[First-run guide](docs/media/setup.png) · [Local mode](docs/media/local.png) · [Settings screenshot](docs/media/settings.png) · [Compatibility and privacy](docs/PRIVACY.md)
 
 ## Two ways to use Dive
 
