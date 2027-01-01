@@ -2,7 +2,9 @@ name: macOS
 on:
   pull_request:
   push:
-    branches-ignore: [test/speech-model-effort-windows]
+    branches-ignore:
+      - test/speech-model-runtime
+      - test/speech-model-effort-windows
   workflow_dispatch:
 
 permissions:

@@ -1,0 +1,35 @@
+name: Local speech model smoke benchmark
+on:
+  push:
+    branches: [test/speech-model-runtime]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Runner hardware
+        run: |
+          uname -m
+          sysctl -n hw.memsize
+          sysctl -n machdep.cpu.brand_string || true
+          command -v ffmpeg || brew install ffmpeg
+          command -v cmake || brew install cmake
+      - name: Build Dive's pinned CrispASR runtime
+        run: zsh scripts/crispasr.sh
+      - name: Download local model weights to the temporary runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech"
+          cd "$RUNNER_TEMP/speech"
+          curl -fL --retry 2 -o cohere-transcribe-2-nano-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf
+          curl -fL --retry 2 -o cohere-transcribe-2-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf
+          shasum -a 256 *.gguf
+      - name: Compare warmed local speech requests
+        run: |
+          python3 scripts/test/speech-model-smoke.py "$PWD/native/crispasr" "$RUNNER_TEMP/speech/cohere-transcribe-2-nano-q5_k.gguf" "$RUNNER_TEMP/speech/cohere-transcribe-2-q5_k.gguf"
