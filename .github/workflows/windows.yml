@@ -1,9 +1,9 @@
 name: windows
 on:
   push:
-    branches: [fix/windows-stepwise-prompt-test]
+    branches: [windows]
 concurrency:
-  group: windows-stepwise-prompt-test
+  group: windows
   cancel-in-progress: true
 env:
   CARGO_PROFILE_RELEASE_LTO: "off"
