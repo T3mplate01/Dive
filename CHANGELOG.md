@@ -7,7 +7,8 @@
 - Added indicators for screen feeds, provider submissions and actions. Recognized sensitive actions require a separate confirmation. Removed automatic approval of microphone prompts.
 - Added optional GitHub release checks, an ad-hoc-signed Apple silicon preview DMG with checksum in successful main CI builds, and a Developer ID signing and notarization path.
 - Added a recorded walkthrough, project-site source, Mac CI, contribution and security reporting instructions, and issue templates.
-- Added the local speech-model effort picker: Light (Cohere Transcribe 2 Nano), Medium (Cohere Transcribe 2), and the existing Fast fallback. High and Extra High remain reserved until stronger models meet the accuracy and latency bar.
+- Added the local speech-model effort picker: Light (Cohere Transcribe 2 Nano), Medium (Cohere Transcribe 2), and the existing Fast fallback.
+- Added optional downloadable High (Musci ASR Q8_0) and Extra High (ARK-ASR 3B Q4_K) experimental models, using pinned weight revisions, checksum verification and the existing local runtime. They are heavier, not proven accuracy upgrades; failed or timed-out experimental models fall back without repeated restarts.
 - Added selectable, integrity-checked model downloads with progress, retry and cancellation. New voice-enabled Assistant profiles default to Medium; Local mode and existing model choices are preserved.
 - Included the pinned CrispASR runtime in standard macOS preview builds. Runtime and model weights are separate; weights download on the device when needed.
 - Added experimental Windows source/build support and cross-platform regression coverage. Restored regular Windows CI for branch changes and pull requests.

@@ -213,7 +213,7 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         },
         "config" => {
             let key = m["k"].as_str().unwrap_or("");
-            if key == "hearing" && matches!(v.as_str(), "nano" | "cohere") && !ears::has_cohere_model(&v) {
+            if key == "hearing" && speech_download::model(&v).is_some() && !ears::has_cohere_model(&v) {
                 send_config(sh);
                 return;
             }
@@ -223,12 +223,16 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
                     "hearing" => {
                         if v == "fast" { speech_download::cancel(); }
                         let sh = sh.clone();
-                        std::thread::spawn(move || start_ears(&sh));
+                        std::thread::spawn(move || start_ears(&sh, true));
                     }
                     "listen" | "speed" | "memory" | "fast_mode" => {}
                     "private_apps" => private::set(&v),
                     _ => engine::refresh(sh),
                 }
+            } else if key == "hearing" && matches!(v.as_str(), "musci" | "ark") && !sh.cohere.using_cohere(&v) {
+                // A manual selection may retry an experimental model that failed or timed out.
+                let sh = sh.clone();
+                std::thread::spawn(move || start_ears(&sh, true));
             }
             send_config(sh);
         }
@@ -296,11 +300,13 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano"), "cohereRuntime": ears::has_cohere_runtime(), "speechDownload": speech_download::snapshot() }));
+    let chosen = lock(&sh.cfg).hearing.clone();
+    let speech_active = sh.cohere.using_cohere(&chosen);
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano"), "musci": ears::has_cohere_model("musci"), "ark": ears::has_cohere_model("ark"), "speechActive": speech_active, "cohereRuntime": ears::has_cohere_runtime(), "speechDownload": speech_download::snapshot() }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
-fn start_ears(sh: &Shared) {
+fn start_ears(sh: &Shared, retry_experimental: bool) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
     let up = |e: &ears::Ears| e.ready() && !e.died();
@@ -311,15 +317,19 @@ fn start_ears(sh: &Shared) {
         }
     }
     let profile = lock(&sh.cfg).hearing.clone();
-    let name = match profile.as_str() {
-        "nano" => Some("Cohere Transcribe 2 Nano"),
-        "cohere" => Some("Cohere Transcribe 2"),
-        _ => None,
-    };
+    let name = speech_download::model(&profile).map(|m| m.name);
     if name.is_some() && sh.cohere.using_cohere(&profile) {
         return;
     }
     sh.cohere.stop();
+    // A slow experimental model must not enter an endless restart loop after a
+    // request times out. Keep the chosen download but use the fast recognizer;
+    // a deliberate selection (including clicking the same level) can retry it.
+    if !retry_experimental && matches!(profile.as_str(), "musci" | "ark") {
+        sh.log("The experimental speech model stopped or exceeded the response budget. Using Fast fallback; select it again to retry.");
+        send_config(sh);
+        return;
+    }
     let which = match name {
         None => "the fast speech model".into(),
         Some(name) => match sh.cohere.start_cohere(&profile) {
@@ -328,6 +338,7 @@ fn start_ears(sh: &Shared) {
         },
     };
     sh.log(format!("Hearing with {which}"));
+    send_config(sh);
 }
 
 // Pages are built in one file each, with the shared card animation put in where they ask for it.
@@ -444,7 +455,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
     let own = sh.clone();
     std::thread::spawn(move || echo::serve(|t| own.log(t)));
     let s = sh.clone();
-    std::thread::spawn(move || start_ears(&s));
+    std::thread::spawn(move || start_ears(&s, true));
     let h = sh.clone();
     std::thread::spawn(move || hand::serve(h));
     let p = sh.clone();
@@ -508,7 +519,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
             }
             if g.ears.died() || g.cohere.died() {
                 g.log("The speech server stopped, so it is starting again");
-                start_ears(&g);
+                start_ears(&g, false);
             }
         }
     });

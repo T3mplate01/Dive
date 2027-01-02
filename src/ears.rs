@@ -33,15 +33,8 @@ impl Lang {
 const GUARD: [&str; 3] = ["ggml-base.bin", "ggml-small.bin", "ggml-tiny.bin"];
 
 const FAST: [&str; 4] = ["ggml-small.en.bin", "ggml-base.en.bin", "ggml-small.bin", "ggml-base.bin"];
-const COHERE: [&str; 1] = ["cohere-transcribe-2-q5_k.gguf"];
-const NANO: [&str; 1] = ["cohere-transcribe-2-nano-q5_k.gguf"];
-
-fn cohere_files(profile: &str) -> Option<&'static [&'static str]> {
-    match profile {
-        "nano" => Some(&NANO),
-        "cohere" => Some(&COHERE),
-        _ => None,
-    }
+fn speech_file(profile: &str) -> Option<&'static str> {
+    crate::speech_download::model(profile).map(|m| m.file)
 }
 
 fn find(names: &[&str]) -> Option<PathBuf> {
@@ -53,7 +46,7 @@ fn find(names: &[&str]) -> Option<PathBuf> {
 pub fn has_cohere_runtime() -> bool { beside("crispasr").is_some() }
 
 pub fn has_cohere_model(profile: &str) -> bool {
-    cohere_files(profile).and_then(find).is_some() && has_cohere_runtime()
+    speech_file(profile).and_then(|f| find(&[f])).is_some() && has_cohere_runtime()
 }
 
 fn model() -> Option<PathBuf> {
@@ -103,16 +96,22 @@ impl Ears {
 
     // Beside the small one, which hears along while the user is still talking, this one decides what is in doubt.
     pub fn start_cohere(&self, profile: &str) -> Result<(), String> {
-        let files = cohere_files(profile).ok_or("unknown speech model")?;
-        let m = find(files).ok_or("its model is missing")?;
+        let definition = crate::speech_download::model(profile).ok_or("unknown speech model")?;
+        let m = find(&[definition.file]).ok_or("its model is missing")?;
         let tool = beside("crispasr").ok_or("its program is missing")?;
         let mut c = cmd(&tool);
-        c.arg("--server").arg("-m").arg(m).args(["--backend", "cohere_v2", "-l", "en"]);
+        c.arg("--server").arg("-m").arg(m).args(["--backend", definition.backend, "-l", "en"]);
+        let mut warmed = false;
         self.run(c, &tool, "cohere.pid", |port| {
             // The first clip takes more than a second, and one that is only silence is not worked on.
             let buzz: Vec<i16> = (0..16000).map(|i| (i % 100) * 40).collect();
-            let _ = cohere(port, &crate::engine::wav(&buzz), Duration::from_secs(20));
+            warmed = cohere(port, &crate::engine::wav(&buzz), Duration::from_secs(30)).is_ok();
         })?;
+        // Don't advertise a new backend if its local API could not answer.
+        if !warmed && matches!(profile, "musci" | "ark") {
+            self.stop();
+            return Err("The experimental model did not respond to its warm-up".into());
+        }
         *lock(&self.cohere_profile) = Some(profile.into());
         Ok(())
     }
@@ -213,7 +212,11 @@ impl Ears {
     // What Cohere hears, or nothing when it is not there or too slow. One that hangs is ended, and so starts again.
     pub fn decide(&self, wav: &[u8], late: Duration) -> Option<String> {
         let port = (*lock(&self.port))?;
-        let (t0, limit) = (Instant::now(), late + Duration::from_secs_f64(secs(wav) / 10.0));
+        // Experimental choices get a bounded extra budget. Rapid recognizers and stop handling
+        // stay unchanged. A timed-out model still falls back to the existing quick path.
+        let heavy = matches!(lock(&self.cohere_profile).as_deref(), Some("musci" | "ark"));
+        let extra = if heavy { Duration::from_secs(3) } else { Duration::ZERO };
+        let (t0, limit) = (Instant::now(), late + extra + Duration::from_secs_f64(secs(wav) / 10.0));
         let heard = cohere(port, wav, limit);
         if heard.is_err()
             && t0.elapsed() >= limit
@@ -222,7 +225,7 @@ impl Ears {
         {
             let _ = c.kill();
         }
-        heard.ok()
+        heard.ok().filter(|text| !heavy || !text.trim().is_empty())
     }
 
     // What it hears without first checking for speech, which takes a third of the time, and whether it is sure of every word.
@@ -345,9 +348,13 @@ mod tests {
 
     #[test]
     fn cohere_profiles_have_distinct_weights_and_track_the_running_server() {
-        assert_eq!(cohere_files("nano").unwrap(), &["cohere-transcribe-2-nano-q5_k.gguf"]);
-        assert_eq!(cohere_files("cohere").unwrap(), &["cohere-transcribe-2-q5_k.gguf"]);
-        assert!(["fast", "musci", "ark"].iter().all(|p| cohere_files(p).is_none()));
+        assert_eq!(speech_file("nano"), Some("cohere-transcribe-2-nano-q5_k.gguf"));
+        assert_eq!(speech_file("cohere"), Some("cohere-transcribe-2-q5_k.gguf"));
+        assert_eq!(speech_file("musci"), Some("musci-asr-qwen-1019-q8_0.gguf"));
+        assert_eq!(speech_file("ark"), Some("ark-asr-3b-q4_k.gguf"));
+        assert_eq!(crate::speech_download::model("musci").unwrap().backend, "qwen3");
+        assert_eq!(crate::speech_download::model("ark").unwrap().backend, "ark-asr");
+        assert!(speech_file("fast").is_none());
         let e = Ears::default();
         assert!(!e.using_cohere("nano"));
         *lock(&e.port) = Some(1);

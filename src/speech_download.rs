@@ -8,27 +8,46 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-struct Model {
-    file: &'static str,
+pub(crate) struct Model {
+    pub name: &'static str,
+    pub backend: &'static str,
+    pub file: &'static str,
     url: &'static str,
     sha: &'static str,
     limit: u64,
     approximate: u64,
 }
 
-fn model(profile: &str) -> Option<Model> {
+pub(crate) fn model(profile: &str) -> Option<Model> {
     Some(match profile {
         "cohere" => Model {
+            name: "Cohere Transcribe 2", backend: "cohere_v2",
             file: "cohere-transcribe-2-q5_k.gguf",
             url: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf",
             sha: "f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41",
             limit: 1_600_000_000, approximate: 1_520_000_000,
         },
         "nano" => Model {
+            name: "Cohere Transcribe 2 Nano", backend: "cohere_v2",
             file: "cohere-transcribe-2-nano-q5_k.gguf",
             url: "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf",
             sha: "3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe",
             limit: 400_000_000, approximate: 339_000_000,
+        },
+        // Optional heavier experimental models: fixed public revisions + SHA-256.
+        "musci" => Model {
+            name: "Musci ASR (experimental)", backend: "qwen3",
+            file: "musci-asr-qwen-1019-q8_0.gguf",
+            url: "https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve/19552b8eb42ef3ca15eb4c1c6543f57cb9f5f7b1/musci-asr-qwen-1019-q8_0.gguf",
+            sha: "9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971",
+            limit: 2_510_000_000, approximate: 2_506_723_200,
+        },
+        "ark" => Model {
+            name: "ARK-ASR 3B (experimental)", backend: "ark-asr",
+            file: "ark-asr-3b-q4_k.gguf",
+            url: "https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/3f228f0d7835ded6e73f399286695534001e4cb2/ark-asr-3b-q4_k.gguf",
+            sha: "64cae5996cfe6cfa39f98d1bd086cf3a9c91b3a0c36f134f9aa3b457902af0e6",
+            limit: 3_520_000_000, approximate: 3_519_284_928,
         },
         _ => return None,
     })
@@ -82,7 +101,7 @@ pub fn start(sh: Arc<Shared>, profile: &str, automatic: bool) {
             Ok(()) => {
                 publish(&sh, "done", "Model downloaded and verified. Select its level to use it.", 100);
                 crate::send_config(&sh);
-                if crate::prefs::is(&sh, "voice", "on") && lock(&sh.cfg).hearing == profile { crate::start_ears(&sh); }
+                if crate::prefs::is(&sh, "voice", "on") && lock(&sh.cfg).hearing == profile { crate::start_ears(&sh, true); }
             }
             Err(e) if CANCEL.load(SeqCst) => publish(&sh, "cancelled", &format!("Download cancelled. {e}"), 0),
             Err(e) => publish(&sh, "failed", &e, 0),
@@ -115,7 +134,7 @@ fn verify(path: &Path, m: &Model, cancelled: &dyn Fn() -> bool) -> Result<(), St
     #[cfg(windows)]
     let mut c = { let mut c = engine::cmd(&system_tool("certutil")?); c.arg("-hashfile").arg(path).arg("SHA256"); c };
     c.stdin(Stdio::null());
-    let (ok, out, _) = engine::run_until(c, None, Duration::from_secs(180), cancelled).map_err(|_| "Could not verify the downloaded file".to_owned())?;
+    let (ok, out, _) = engine::run_until(c, None, Duration::from_secs(600), cancelled).map_err(|_| "Could not verify the downloaded file".to_owned())?;
     if ok && digest_matches(&out, m.sha) { Ok(()) } else { Err("Model checksum failed. Nothing was installed; retry the download.".into()) }
 }
 
@@ -167,8 +186,8 @@ fn download(sh: &Shared, m: &Model) -> Result<(), String> {
 
 #[test]
 fn catalog_and_checksum_are_fixed() {
-    assert!(model("../model").is_none() && model("musci").is_none());
-    for name in ["nano", "cohere"] {
+    assert!(model("../model").is_none() && model("unrecognized").is_none());
+    for name in ["nano", "cohere", "musci", "ark"] {
         let m = model(name).unwrap();
         assert!(m.url.starts_with("https://huggingface.co/cstr/") && m.url.ends_with(m.file));
         assert_eq!(m.sha.len(), 64);
@@ -184,7 +203,7 @@ fn rejects_corrupt_model_and_verifies_real_platform_checksum() {
     let dir = Temp(std::env::temp_dir().join(format!("dive-checksum-{}-{stamp}", std::process::id())));
     fs::create_dir(&dir.0).unwrap();
     let path = dir.0.join("test.gguf");
-    let m = Model { file: "test.gguf", url: "", sha: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", limit: 5, approximate: 5 };
+    let m = Model { name: "Test", backend: "", file: "test.gguf", url: "", sha: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", limit: 5, approximate: 5 };
     fs::write(&path, b"hello").unwrap();
     assert!(verify(&path, &m, &|| false).is_ok());
     fs::write(&path, b"wrong").unwrap();
