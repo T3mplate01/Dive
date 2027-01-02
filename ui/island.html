@@ -54,6 +54,29 @@ body.writing .write{opacity:1;transform:translate(var(--tx),0);pointer-events:au
 body.writing .talk{opacity:0;pointer-events:none}
 .write input::placeholder{color:#6e6e73}
 @media (prefers-reduced-motion:reduce){.write,.talk,.note,.bar{transition:opacity .15s}.bar i::after{animation:none;opacity:0}.mark,.mark.did{transition:none;animation:none}}
+
+/* Match the main Dive window without changing the native island's hitbox or size. */
+:root{--accent:#8d79e7;--ease:cubic-bezier(.22,.82,.22,1);--spring:cubic-bezier(.18,.82,.24,1.08)}
+.mark{filter:drop-shadow(0 2px 4px #20213d55);transition:filter 220ms var(--ease)}
+.mark .s1,.mark .s2{transition:stop-color 260ms var(--ease)}
+.mark.did{animation:did 360ms var(--spring)}
+@keyframes did{35%{transform:scale(1.13)}75%{transform:scale(.99)}100%{transform:none}}
+.bar{background:#151c2b9c;box-shadow:0 0 0 .5px #ffffff90,0 1px 5px #0005;transition:opacity 180ms var(--ease),transform 230ms var(--spring)}
+.bar i{background:linear-gradient(90deg,#a897ff,#69e0e5)}
+.talk,.note,.write{background:rgba(248,250,255,.94);color:#182033;box-shadow:0 5px 16px #09111c2e,0 0 0 .5px #7f8eab35;transition:opacity 170ms var(--ease),transform 250ms var(--spring)}
+.talk button,#halt{background:#27304b}
+.note #more{background:#393563}
+.write button{color:#424c66}
+.write button,.note button,.talk button{transition:background-color 120ms var(--ease),transform 120ms var(--spring),color 120ms,filter 120ms}
+.write button:hover,.note button:hover{background:#e2dff4}
+.note #more:hover,#halt:hover,.talk button:hover{background:#55478b}
+.write button:active,.note button:active,.talk button:active{transform:scale(.91)}
+.write:focus-within{box-shadow:0 5px 18px #3c30683c,0 0 0 1px #8d79e781}
+.write input::placeholder{color:#707d94}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
 </style>
 </head>
 <body>
@@ -83,10 +106,13 @@ const MARK=52,BARRED=[62,60],MAX=520,GAP=62,TALKED=95,PILL=93,WRITE=112,WROTE=10
 let state="listening",level=0,amp=0,phase=0,muted=false,lastProblem="",problemAt=0,style={bg:"",fg:"",size:16},at="middle",center=false,hidden=false,stays="off",lent=false,went=false,noted=0;
 let card=null,leaving=[],fixed=false,timer=0,hover=false,last="",watching={screen:"",camera:""},talk=false,until=0,work=null,barred=false,writing=false,soon=0,first="",passing=false;
 function wave(a,ph){let d="";for(let i=0;i<=24;i++){const t=i/24,x=14+t*72,y=55+a*Math.sin(ph+t*7)*Math.sin(Math.PI*t);d+=(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)}return d}
-function tick(){
+let lastWave=0;
+function tick(now){
+  if(CALM){const still=state==="muted"||state==="asleep"?0:5;if(amp!==still||!$(".wave").hasAttribute("d")){amp=still;$(".wave").setAttribute("d",wave(amp,0))}return}
+  const elapsed=lastWave?now-lastWave:33;if(elapsed<(state==="hearing"?14:29))return;lastWave=now;
   const goal={listening:4+level*30,hearing:6+level*34,thinking:8,looking:9,muted:0,asleep:0,waiting:2}[state]??4;
   const speed={thinking:.22,looking:.12}[state]??.07;
-  amp+=(goal-amp)*.18;phase+=speed;
+  const dt=Math.min(elapsed/16.667,3);amp+=(goal-amp)*(1-Math.pow(.82,dt));phase+=speed*dt;
   $(".wave").setAttribute("d",wave(amp,phase));
 }
 function paint(){
@@ -284,7 +310,7 @@ window.dive=m=>{
 paint();drawField();
 let lastStep=0,wasDone=false,wasLive=false;
 function step(now){
-  lastStep=now;tick();drawBar(now);
+  lastStep=now;tick(now);drawBar(now);
   if(card){
     card.step(now);
     if(!fixed&&card.el.style.opacity>0)fixed=true;
@@ -304,3 +330,4 @@ send({a:"ready"});
 </script>
 </body>
 </html>
+

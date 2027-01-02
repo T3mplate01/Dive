@@ -13,3 +13,6 @@
 - Added experimental Windows source/build support and cross-platform regression coverage. Restored regular Windows CI for branch changes and pull requests.
 - Fixed standalone “why” requests taking an extra-long voice pause; added regression tests.
 - Added a reusable local speech smoke benchmark. Nano and the full model produced identical transcripts on 30 synthetic English commands on an Apple silicon virtual runner; Nano had 2.85× faster median warmed transcription. Real microphone and Windows hardware performance still need testing.
+
+- Redesigned the main window, conversation, quick actions, settings, setup dialogs, floating controls and browser chrome with a cohesive palette and responsive motion. Added settings section navigation and reduced-motion behavior while preserving existing actions and Classic mode.
+- Added a browser-based UI smoke workflow with mock IPC, compact-window tests and preview screenshots.
