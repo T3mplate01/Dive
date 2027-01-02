@@ -32,7 +32,7 @@ pub fn view<'a>() -> WebViewBuilder<'a> {
 }
 
 // What the pages say of a Mac, and how it is here.
-const WORDS: [(&str, &str); 17] = [
+const WORDS: [(&str, &str); 18] = [
     ("-apple-system,BlinkMacSystemFont,\"SF Pro Text\",sans-serif", FONT),
     ("-apple-system,system-ui,sans-serif", FONT),
     ("-apple-system,sans-serif", FONT),
@@ -40,6 +40,7 @@ const WORDS: [(&str, &str); 17] = [
     ("<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>.</kbd>", "<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>.</kbd>"),
     ("<kbd>⌘</kbd> <kbd>D</kbd>", "<kbd>Ctrl</kbd> <kbd>D</kbd>"),
     ("(⌘D)", "(Ctrl+D)"),
+    ("aria-hidden=\"true\">⌘</span>", "aria-hidden=\"true\">▦</span>"),
     ("(⌘⇧.)", "(Ctrl+Shift+.)"),
     ("(Command Shift Period)", "(Control Shift Period)"),
     ("⌘D switches", "Ctrl+D switches"),
