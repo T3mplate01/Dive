@@ -38,3 +38,5 @@ Keep **both** variables together. The dry-run flag alone does not isolate the in
 For UI work, check the guide at 760 × 560 and 1100 × 760. For local commands, test an unknown phrase, cancellation, Dutch input and a repeat request. For changes to sensitive actions, include a refusal and a stale or repeated confirmation in the tests.
 
 To run the local model smoke benchmark, use the [manual GitHub Actions workflow](https://github.com/T3mplate01/Dive/actions/workflows/speech-model-smoke.yml) or the script in `scripts/test/speech-model-smoke.py`. The synthetic English clips are intended as a repeatable smoke test, not a substitute for live microphone, human speech, or GPU testing.
+
+The [UI smoke workflow](https://github.com/T3mplate01/Dive/actions/workflows/ui-smoke.yml) uses the actual embedded HTML, Chromium and a mocked IPC backend. It exercises chat, compact layout, settings navigation, model download controls, onboarding, reduced motion and the floating surfaces without running desktop actions. Each run publishes sample-data screenshots. Native WebView and physical microphone validation remain separate.

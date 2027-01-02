@@ -67,14 +67,18 @@ const config = {t:"config",local:true,localAvailable:true,v:{mode:"local",guided
   assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="go"&&x.v==="example.com"));await screenshot(page,"07-browser");
   // The actual island/overlay normally get card.js inserted by Rust.
   const card=fs.readFileSync(path.join(root,"ui","card.js"),"utf8");
-  const embedded = file => fs.readFileSync(path.join(root,"ui",file),"utf8").replace("<!--CARD-->",'<script>window.sent=[];window.ipc={postMessage:s=>window.sent.push(JSON.parse(s))};'+card+'</script>');
-  await page.setViewportSize({width:950,height:560});await page.setContent(embedded("island.html"));
+  const embedded = async file => {
+    const target=path.join(out,"fixture-"+file);
+    fs.writeFileSync(target,fs.readFileSync(path.join(root,"ui",file),"utf8").replace("<!--CARD-->",'<script>window.sent=[];window.ipc={postMessage:s=>window.sent.push(JSON.parse(s))};'+card+'</script>'));
+    await page.goto(pathToFileURL(target).href);
+  };
+  await page.setViewportSize({width:950,height:560});await embedded("island.html");
   await page.evaluate(()=>{window.dive({t:"init",muted:false});window.dive({t:"state",v:"thinking"});window.dive({t:"work",on:true});window.dive({t:"said",text:"Your work session is ready."})});
   await page.waitForTimeout(900);assert(await page.locator("#mark").isVisible());assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="fit"));
   await screenshot(page,"08-island");
   const calm = await page.evaluate(()=>{const c=window.makeCard(document.body,{calm:true});c.write("Reduced motion",true);c.step(performance.now()+20);const full=c.el.querySelector(".txt").textContent;c.wipe();return [full,c.gone]});
   assert.deepEqual(calm,["Reduced motion",true]);
-  await page.setContent(embedded("overlay.html"));await page.evaluate(()=>{window.dive({t:"captions",v:["Ready to help"]});window.dive({t:"follow",at:[100,100,180,60]});window.dive({t:"go",x:320,y:160,ms:200})});
+  await embedded("overlay.html");await page.evaluate(()=>{window.dive({t:"captions",v:["Ready to help"]});window.dive({t:"follow",at:[100,100,180,60]});window.dive({t:"go",x:320,y:160,ms:200})});
   await page.waitForTimeout(300);assert(await page.locator("#captions").isVisible());assert.equal(await page.locator("#captions").innerText(),"Ready to help");assert(await page.locator("#follow").evaluate(el=>parseFloat(getComputedStyle(el).opacity)>.5));
   await screenshot(page,"09-overlay");
   await open("start.html");assert(await page.locator("svg").isVisible());await screenshot(page,"10-browser-start");

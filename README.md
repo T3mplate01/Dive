@@ -18,7 +18,7 @@ The preview is ad-hoc signed and includes the local CrispASR runtime for Assista
 
 <div align="center">
   <img src="docs/media/local.png" width="760" alt="Dive in Local mode with examples of commands you can type">
-  <p><sub><a href="docs/media/setup.png">First launch</a> · <a href="docs/media/settings.png">Settings</a></sub></p>
+  <p><sub>Interface preview with sample data · <a href="docs/media/setup.png">First launch</a> · <a href="docs/media/settings.png">Settings</a></sub></p>
 </div>
 
 ## Choose how Dive works
