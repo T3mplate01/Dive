@@ -101,7 +101,7 @@ pub fn start(sh: Arc<Shared>, profile: &str, automatic: bool) {
             Ok(()) => {
                 publish(&sh, "done", "Model downloaded and verified. Select its level to use it.", 100);
                 crate::send_config(&sh);
-                if crate::prefs::is(&sh, "voice", "on") && lock(&sh.cfg).hearing == profile { crate::start_ears(&sh); }
+                if crate::prefs::is(&sh, "voice", "on") && lock(&sh.cfg).hearing == profile { crate::start_ears(&sh, true); }
             }
             Err(e) if CANCEL.load(SeqCst) => publish(&sh, "cancelled", &format!("Download cancelled. {e}"), 0),
             Err(e) => publish(&sh, "failed", &e, 0),
