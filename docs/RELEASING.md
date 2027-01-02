@@ -9,4 +9,4 @@
 
 The app can check GitHub for a newer version. Installation remains manual. Never put signing secrets in a pull request workflow.
 
-The macOS workflow publishes an ad-hoc signed Apple silicon DMG and checksum under **Artifacts** on successful `main` runs. The preview includes the pinned CrispASR runtime, but not model weights; verify default Medium and optional Nano downloads on a clean compatible Mac. Keep an explicit runtime-free build separate, and do not claim a Windows installer or real hardware parity before testing. The notarized release procedure above is required for a public installer.
+The macOS workflow publishes an ad-hoc signed Apple silicon DMG and checksum under **Artifacts** on successful `main` runs. The preview includes the pinned CrispASR runtime, but not model weights; verify default Medium and optional Light, High and Extra High downloads on a clean compatible Mac. Keep an explicit runtime-free build separate, and do not claim a Windows installer or real hardware parity before testing. The notarized release procedure above is required for a public installer.

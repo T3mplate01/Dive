@@ -42,12 +42,14 @@ def transcribe(port, wav):
     return text, (time.perf_counter() - before) * 1000
 
 def benchmark(binary, weights, clips, folder):
+    name = weights.name
+    backend = "qwen3" if name.startswith("musci-asr-") else "ark-asr" if name.startswith("ark-asr-") else "cohere_v2"
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     log_path = folder / (weights.stem + ".log")
     with log_path.open("w") as log:
-        proc = subprocess.Popen([binary, "--server", "-m", str(weights), "--backend", "cohere_v2",
+        proc = subprocess.Popen([binary, "--server", "-m", str(weights), "--backend", backend,
                                  "-l", "en", "--host", "127.0.0.1", "--port", str(port)],
                                 stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -69,6 +71,8 @@ def benchmark(binary, weights, clips, folder):
             samples = []
             for expected, clip in zip(COMMANDS, clips):
                 actual, ms = transcribe(port, clip)
+                if not actual.strip():
+                    raise RuntimeError(f"{backend} returned no text for spoken command {expected!r}")
                 a, b = words(expected), words(actual)
                 errors += edits(a, b); count += len(a); exact += a == b
                 readings.append(ms)
@@ -80,7 +84,8 @@ def benchmark(binary, weights, clips, folder):
                       "wer_pct": round(100 * errors / count, 2), "exact_pct": round(100 * exact / len(readings), 2),
                       "median_ms": round(statistics.median(readings), 1),
                       "p95_ms": round(sorted(readings)[math.ceil(.95 * len(readings)) - 1], 1),
-                      "peak_sampled_rss_mib": round(max(samples), 1) if samples else None}
+                      "peak_sampled_rss_mib": round(max(samples), 1) if samples else None,
+                      "within_4sec_pct": round(100 * sum(ms <= 4000 for ms in readings) / len(readings), 2)}
             print("RESULT", json.dumps(result), flush=True)
             return result
         except Exception:

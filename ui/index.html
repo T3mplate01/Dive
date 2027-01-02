@@ -426,7 +426,7 @@ body.classic .suggestion small{display:none}
     <h2>Hearing</h2>
     <div class="opt"><span>Microphone</span><div class="pick" data-k="voice"><button data-v="on">On</button><button data-v="off">Off, I type</button></div><small>Off closes the microphone, and your shortcut for talking opens the field at the logo instead. ⌘D switches between talking and typing.</small></div>
     <div class="opt"><span>Sounds</span><div class="pick" data-k="sounds"><button data-v="off">Off</button><button data-v="on">On</button></div><small>A short sound when Dive starts to listen, and when it stops.</small></div>
-    <div class="opt"><span>Speech model</span><div class="pick speech-levels" data-k="hearing" role="group" aria-label="Speech model effort"><button data-v="nano" title="Cohere Transcribe 2 Nano" disabled>Light</button><button data-v="cohere" title="Cohere Transcribe 2" disabled>Medium</button><button data-v="musci" title="Not yet benchmarked" disabled>High</button><button data-v="ark" title="Not yet benchmarked" disabled>Extra High</button></div><small id="hearnote" role="status">Choose a local speech model. Higher levels need verified accuracy and speed gains.</small><div class="speech-downloads" role="group" aria-label="Download speech models"><button id="downloadNano">Download Light · 339 MB</button><button id="downloadCohere">Download Medium · 1.52 GB</button></div><progress id="speechProgress" max="100" value="0" hidden></progress><small id="speechStatus" role="status" aria-live="polite"></small><button id="cancelSpeech" hidden>Cancel download</button><div class="pick speech-legacy" data-k="hearing"><button data-v="fast" title="Keep the existing fast recognizers without Cohere">Fast fallback</button></div></div>
+    <div class="opt"><span>Speech model</span><div class="pick speech-levels" data-k="hearing" role="group" aria-label="Speech model effort"><button data-v="nano" title="Cohere Transcribe 2 Nano" disabled>Light</button><button data-v="cohere" title="Cohere Transcribe 2" disabled>Medium</button><button data-v="musci" title="Musci ASR · experimental · not proven better" disabled>High</button><button data-v="ark" title="ARK-ASR 3B · experimental · not proven better" disabled>Extra High</button></div><small id="hearnote" role="status">Choose a local speech model. Higher levels are experimental and may be slower.</small><div class="speech-downloads" role="group" aria-label="Download speech models"><button id="downloadNano">Download Light · 339 MB</button><button id="downloadCohere">Download Medium · 1.52 GB</button><button id="downloadMusci" title="Musci ASR Q8_0 (experimental)">Download High · 2.51 GB</button><button id="downloadArk" title="ARK-ASR 3B Q4_K (experimental)">Download Extra High · 3.52 GB</button></div><progress id="speechProgress" max="100" value="0" hidden></progress><small id="speechStatus" role="status" aria-live="polite"></small><button id="cancelSpeech" hidden>Cancel download</button><div class="pick speech-legacy" data-k="hearing"><button data-v="fast" title="Keep the existing fast recognizers without Cohere">Fast fallback</button></div></div>
     <div class="opt"><span>Answers</span><div class="pick" data-k="listen"><button data-v="smart">Everything you say</button><button data-v="name">Only after “Hey Dive”</button></div><small>After “Hey Dive”, what you say in the next 30 seconds is for Dive too. Say “go to sleep” and it waits until it hears “Hey Dive” again.</small></div>
   </section>
   <section>
@@ -563,11 +563,14 @@ function syncFeed(){
 const LABEL={listening:["Ready","Say anything. All of it is for Dive."],asleep:["Asleep","Say “Hey Dive” to wake it."],hearing:["Hearing you","Keep going. It waits if you pause or say uhm."],thinking:["Thinking","Still listening. Talk any time to add something."],looking:["Looking","The camera is open for a moment."],muted:["Muted","It only listens for “Dive, unmute”."],waiting:["Waiting for you","It carries on when you stop using the mouse and keyboard."]};
 const COLORS={looking:["#fcd34d","#f97316"],muted:["#6b7280","#374151"],asleep:["#6b7280","#374151"],waiting:["#94a3b8","#64748b"]};
 let localMode=false,screenFeed=false,activity="",clearActivity,undoLabel="",step=0;
-let cfg={},claudeModels=[],codexModels=[],codexDefault="",codexFast={},cohere=false,nano=false,cohereRuntime=false,speechDownload={};
+let cfg={},claudeModels=[],codexModels=[],codexDefault="",codexFast={},cohere=false,nano=false,musci=false,ark=false,speechActive=false,cohereRuntime=false,speechDownload={};
 function drawSpeechDownload(){
   const running=speechDownload.phase==="running";
-  $("#downloadNano").hidden=nano;$("#downloadCohere").hidden=cohere;
-  $("#downloadNano").disabled=running||!cohereRuntime;$("#downloadCohere").disabled=running||!cohereRuntime;
+  for(const [id,installed] of [["Nano",nano],["Cohere",cohere],["Musci",musci],["Ark",ark]]){
+    const button=$("#download"+id);
+    button.hidden=installed;
+    button.disabled=running||!cohereRuntime||localMode;
+  }
   $("#speechProgress").hidden=!running;$("#speechProgress").value=speechDownload.percent||0;
   $("#cancelSpeech").hidden=!running;
   $("#speechStatus").textContent=!cohereRuntime?"CrispASR runtime is missing. Install a Dive build including CrispASR (crispasr.exe alongside Dive on Windows).":(speechDownload.message||"");
@@ -594,16 +597,19 @@ function drawConfig(){
   $("#fast").hidden=provider!=="codex";
   $("#fast").querySelectorAll("button").forEach(b=>{b.disabled=fast===undefined});
   $("#fastnote").textContent=fast===undefined?"This model has no fast mode.":(fast?fast.replace(/[.\s]*$/,"")+". ":"")+"Works from your next request.";
-  document.querySelector('.speech-levels [data-v="cohere"]').disabled=!cohere;
-  document.querySelector('.speech-levels [data-v="nano"]').disabled=!nano;
+  for(const [profile,installed] of Object.entries({nano,cohere,musci,ark})){
+    document.querySelector('.speech-levels [data-v="'+profile+'"]').disabled=!installed||localMode;
+  }
   document.querySelectorAll('.pick[data-k="hearing"] button').forEach(b=>b.setAttribute("aria-pressed",String(cfg.hearing===b.dataset.v)));
   $("#size").value=cfg.size;$("#sizenow").textContent=cfg.size+" px";
   $("#folder").textContent=cfg.folder?"\u200e"+cfg.folder:"Dive chooses";$("#folder").title=cfg.folder||"";$("#nofolder").hidden=!cfg.folder;
   drawKeys();
   if(document.activeElement!==$("#mine"))$("#mine").value=cfg.instructions||"";
   if(document.activeElement!==$("#private"))$("#private").value=cfg.private_apps||"";
-  const selected=cfg.hearing==="nano"?("Light: Cohere Transcribe 2 Nano."+(nano?"":" Model unavailable; using Fast fallback.")):cfg.hearing==="cohere"?("Medium: Cohere Transcribe 2."+(cohere?"":" Model unavailable; using Fast fallback.")):"Fast fallback: existing quick recognizers.";
-  $("#hearnote").textContent=selected+" Medium is downloaded automatically when selected for Assistant voice. Light is optional. Downloads are local models, not cloud speech. High and Extra High need verified accuracy and speed gains.";
+  const profiles={nano:["Light: Cohere Transcribe 2 Nano.",nano],cohere:["Medium: Cohere Transcribe 2.",cohere],musci:["High: Musci ASR (experimental).",musci],ark:["Extra High: ARK-ASR 3B (experimental).",ark]};
+  const chosen=profiles[cfg.hearing];
+  const selected=chosen?(chosen[0]+(!chosen[1]?" Model unavailable; using Fast fallback.":!speechActive?" Starting or unavailable; using Fast fallback until ready.":" Ready.")):"Fast fallback: existing quick recognizers.";
+  $("#hearnote").textContent=selected+" Medium is the automatic default. High and Extra High are optional experiments with more memory use and potentially slower responses; they are not proven accuracy upgrades. All speech stays on your device.";
   drawSpeechDownload();renderSettingsNav();
 }
 let shortcuts={},rec=null,guided=false;
@@ -743,6 +749,8 @@ $("#size").onchange=e=>send({a:"config",k:"size",v:e.target.value});
 $("#pickfolder").onclick=()=>send({a:"folder"});
 $("#downloadNano").onclick=()=>send({a:"speechDownload",v:"nano"});
 $("#downloadCohere").onclick=()=>send({a:"speechDownload",v:"cohere"});
+$("#downloadMusci").onclick=()=>send({a:"speechDownload",v:"musci"});
+$("#downloadArk").onclick=()=>send({a:"speechDownload",v:"ark"});
 $("#cancelSpeech").onclick=()=>send({a:"speechCancel"});
 $("#nofolder").onclick=()=>send({a:"config",k:"folder",v:""});
 const orders=[];
@@ -827,7 +835,7 @@ window.dive=m=>{
       localMode=!!m.local;document.body.classList.toggle("local",localMode);
       document.querySelectorAll("[data-local-mode]").forEach(el=>{el.hidden=!m.localAvailable});
       $("#empty-copy").textContent=localMode?"Start with a typed command. Local mode works without an account or microphone.":"Say something or type a command. The camera only opens when you ask.";
-      cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;nano=!!m.nano;cohereRuntime=!!m.cohereRuntime;speechDownload=m.speechDownload||{};drawConfig();drawState();break;
+      cfg=m.v;shortcuts=m.shortcuts||{};if(cfg.guided==="no"&&!guided){guided=true;openGuide()}$("#silent").hidden=cfg.voice==="off";drawRules(m.rules||[]);drawFacts(m.facts||[]);claudeModels=m.claude||[];codexModels=m.codex||[];codexDefault=m.codex_default||"";codexFast=m.codex_fast||{};cohere=!!m.cohere;nano=!!m.nano;musci=!!m.musci;ark=!!m.ark;speechActive=!!m.speechActive;cohereRuntime=!!m.cohereRuntime;speechDownload=m.speechDownload||{};drawConfig();drawState();break;
     case"access":for(const[k,ok,name]of[["mic",m.mic==="yes","Microphone"],["screen",m.screen,"Screen Recording"],["control",m.control,"Accessibility"]])document.querySelectorAll(`[data-perm=${k}]`).forEach(r=>{r.querySelector(".dot").classList.toggle("ok",!!ok);r.querySelector("small").textContent=ok?"Allowed":"Needs "+name;r.querySelector("button").hidden=!!ok});break;
     case"shortcut":$("#keynote").textContent=m.text;$("#keynote").hidden=!m.text;break;
     case"reported":$("#wrong").value="";$("#reportnote").textContent="Saved. Finder shows the file.";break;

@@ -1,7 +1,7 @@
 name: Local speech model smoke benchmark
 on:
   push:
-    branches: [test/speech-model-runtime]
+    branches: [test/speech-model-runtime, feature/heavier-speech-models]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,7 +30,9 @@ jobs:
           cd "$RUNNER_TEMP/speech"
           curl -fL --retry 2 -o cohere-transcribe-2-nano-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/main/cohere-transcribe-2-nano-q5_k.gguf
           curl -fL --retry 2 -o cohere-transcribe-2-q5_k.gguf https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/main/cohere-transcribe-2-q5_k.gguf
-          printf '%s\n' '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe  cohere-transcribe-2-nano-q5_k.gguf' 'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41  cohere-transcribe-2-q5_k.gguf' | shasum -a 256 -c -
+          curl -fL --retry 2 -o musci-asr-qwen-1019-q8_0.gguf https://huggingface.co/cstr/musci-asr-qwen-1019-GGUF/resolve/19552b8eb42ef3ca15eb4c1c6543f57cb9f5f7b1/musci-asr-qwen-1019-q8_0.gguf
+          curl -fL --retry 2 -o ark-asr-3b-q4_k.gguf https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/3f228f0d7835ded6e73f399286695534001e4cb2/ark-asr-3b-q4_k.gguf
+          printf '%s\n' '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe  cohere-transcribe-2-nano-q5_k.gguf' 'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41  cohere-transcribe-2-q5_k.gguf' '9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971  musci-asr-qwen-1019-q8_0.gguf' '64cae5996cfe6cfa39f98d1bd086cf3a9c91b3a0c36f134f9aa3b457902af0e6  ark-asr-3b-q4_k.gguf' | shasum -a 256 -c -
       - name: Compare warmed local speech requests
         run: |
-          python3 scripts/test/speech-model-smoke.py "$PWD/native/crispasr" "$RUNNER_TEMP/speech/cohere-transcribe-2-nano-q5_k.gguf" "$RUNNER_TEMP/speech/cohere-transcribe-2-q5_k.gguf"
+          python3 scripts/test/speech-model-smoke.py "$PWD/native/crispasr" "$RUNNER_TEMP/speech/cohere-transcribe-2-nano-q5_k.gguf" "$RUNNER_TEMP/speech/cohere-transcribe-2-q5_k.gguf" "$RUNNER_TEMP/speech/musci-asr-qwen-1019-q8_0.gguf" "$RUNNER_TEMP/speech/ark-asr-3b-q4_k.gguf"

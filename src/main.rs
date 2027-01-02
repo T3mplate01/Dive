@@ -213,7 +213,7 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         },
         "config" => {
             let key = m["k"].as_str().unwrap_or("");
-            if key == "hearing" && matches!(v.as_str(), "nano" | "cohere") && !ears::has_cohere_model(&v) {
+            if key == "hearing" && speech_download::model(&v).is_some() && !ears::has_cohere_model(&v) {
                 send_config(sh);
                 return;
             }
@@ -296,7 +296,9 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano"), "cohereRuntime": ears::has_cohere_runtime(), "speechDownload": speech_download::snapshot() }));
+    let chosen = lock(&sh.cfg).hearing.clone();
+    let speech_active = sh.cohere.using_cohere(&chosen);
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano"), "musci": ears::has_cohere_model("musci"), "ark": ears::has_cohere_model("ark"), "speechActive": speech_active, "cohereRuntime": ears::has_cohere_runtime(), "speechDownload": speech_download::snapshot() }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
@@ -311,11 +313,7 @@ fn start_ears(sh: &Shared) {
         }
     }
     let profile = lock(&sh.cfg).hearing.clone();
-    let name = match profile.as_str() {
-        "nano" => Some("Cohere Transcribe 2 Nano"),
-        "cohere" => Some("Cohere Transcribe 2"),
-        _ => None,
-    };
+    let name = speech_download::model(&profile).map(|m| m.name);
     if name.is_some() && sh.cohere.using_cohere(&profile) {
         return;
     }
@@ -328,6 +326,7 @@ fn start_ears(sh: &Shared) {
         },
     };
     sh.log(format!("Hearing with {which}"));
+    send_config(sh);
 }
 
 // Pages are built in one file each, with the shared card animation put in where they ask for it.

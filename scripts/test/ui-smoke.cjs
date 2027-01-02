@@ -49,12 +49,24 @@ const config = {t:"config",local:true,localAvailable:true,v:{mode:"local",guided
   const assistant={...config,local:false,v:{...config.v,mode:"assistant",voice:"on",hearing:"cohere"},speechDownload:{phase:"running",percent:44,message:"Downloading model… 669 MB",profile:"cohere"}};
   await page.evaluate(c=>window.dive(c),assistant);await page.locator("#details").click();
   await nav.getByRole("button",{name:"Hearing",exact:true}).click();await page.waitForTimeout(500);
-  assert(await page.locator("#speechProgress").isVisible());assert(await page.locator("#downloadNano").isDisabled());
+  assert(await page.locator("#speechProgress").isVisible());for(const id of ["Nano","Cohere","Musci","Ark"])assert(await page.locator("#download"+id).isDisabled());
   await page.locator("#speechProgress").scrollIntoViewIfNeeded();await screenshot(page,"06-hearing");
   await page.locator("#cancelSpeech").click();assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="speechCancel"));
   await page.evaluate(()=>window.dive({t:"speechDownload",download:{phase:"done",percent:100,message:"Model downloaded."}}));
   assert(!(await page.locator("#speechProgress").isVisible()));assert(!(await page.locator("#downloadNano").isDisabled()));
-  await page.locator("#downloadNano").click();assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="speechDownload"&&x.v==="nano"));
+  for(const [id,v] of [["Nano","nano"],["Cohere","cohere"],["Musci","musci"],["Ark","ark"]]){
+    assert(await page.locator('.speech-levels [data-v="'+v+'"]').isDisabled());
+    await page.locator("#download"+id).click();assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="speechDownload"&&x.v===v));
+  }
+  await page.evaluate(c=>window.dive({...c,musci:true,ark:true,speechDownload:{}}),assistant);
+  for(const [id,v] of [["Musci","musci"],["Ark","ark"]]){
+    assert(await page.locator("#download"+id).isHidden());
+    await page.locator('.speech-levels [data-v="'+v+'"]').click();
+    assert((await page.evaluate(()=>window.sent)).some(x=>x.a==="config"&&x.k==="hearing"&&x.v===v));
+  }
+  await page.evaluate(c=>window.dive({...c,v:{...c.v,hearing:"ark"},musci:true,ark:true,speechActive:true,speechDownload:{}}),assistant);
+  assert((await page.locator("#hearnote").innerText()).includes("ARK-ASR 3B (experimental). Ready."));
+  await noOverflow(page);
   await page.locator("#close").click();await page.emulateMedia({reducedMotion:"reduce"});await page.evaluate(()=>window.dive({t:"state",v:"thinking"}));await page.waitForTimeout(100);
   assert(parseFloat(await page.locator("aside").evaluate(el=>getComputedStyle(el).transitionDuration))<.001);
   assert.equal(await page.locator(".wave").evaluate(el=>el.getAttribute("d")), await page.locator(".wave").evaluate(el=>new Promise(r=>setTimeout(()=>r(el.getAttribute("d")),120))));
