@@ -405,6 +405,12 @@ impl Orders {
         self.question = text.contains('?').then(|| (text.to_string(), Instant::now()));
     }
 
+    pub fn approval_wait(&self, ended: Instant) -> Option<Duration> {
+        let (question, at) = self.question.as_ref()?;
+        if at.elapsed() >= ANSWER || asked(question).is_none() { return None; }
+        ended.checked_duration_since(*at)
+    }
+
     pub fn waits_for_answer(&self) -> bool {
         self.question.as_ref().is_some_and(|(_, at)| at.elapsed() < ANSWER)
     }

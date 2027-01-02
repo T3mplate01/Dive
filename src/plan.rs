@@ -398,7 +398,7 @@ pub fn carry(sh: &Shared, steps: Vec<Value>, id: &str, look: bool) -> Value {
 pub fn alone(sh: &Shared, steps: Vec<Value>) -> Result<String, String> {
     let r = carry(sh, steps, "", false);
     let said = r["said"].as_str().unwrap_or("Stopped").trim_end().replace("\nAll of it is done.", "");
-    if r["quiet"] == true || r["stop"] == true { Ok(said) } else { Err(said) }
+    if r["quiet"] == true && r["stop"] != true { Ok(said) } else { Err(said) }
 }
 
 // The numbers Anthropic gives its messages. A plan written down in one has no call.
@@ -597,6 +597,29 @@ fn grave(step: &Value, names: &[String]) -> bool {
     !matches!(gate::action(tool(step), &args(step), names, &gate::Focus::default()), Ok(None)) || !edits(step) && keys(step).is_some_and(|(key, _)| ["return", "enter", "delete", "backspace", "forwarddelete"].contains(&key.as_str()))
 }
 
+#[cfg(target_os = "macos")]
+fn new_browser_tab(before: &Value, step: &Value) -> bool {
+    let (was, to) = (args(before), args(step));
+    tool(before) == "open"
+        && was["app"].as_str().is_some_and(|app| quick::BROWSERS.contains(&app.to_lowercase().as_str()))
+        && tool(step) == "press_keys"
+        && to["keys"].as_str().is_some_and(|keys| keys.eq_ignore_ascii_case("cmd+t"))
+        && to["down"].is_null() && to["seconds"].is_null()
+        && to["times"].as_u64().unwrap_or(1) == 1
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn only_one_new_tab_skips_screen_readiness() {
+    let open = json!({"tool":"open","args":{"app":"Comet"}});
+    let key = |a| json!({"tool":"press_keys","args":a});
+    assert!(new_browser_tab(&open, &key(json!({"keys":"cmd+t"}))));
+    for args in [json!({"keys":"cmd+r"}), json!({"keys":"cmd+t","times":2}), json!({"keys":"cmd+t","down":true}), json!({"keys":"cmd+t","seconds":1})] {
+        assert!(!new_browser_tab(&open, &key(args)));
+    }
+    assert!(!new_browser_tab(&json!({"tool":"open","args":{"app":"Notes"}}), &key(json!({"keys":"cmd+t"}))));
+}
+
 // Waits until what a step needs is there after the one before it, instead of for a fixed time.
 fn get_ready(sh: &Shared, before: &Value, step: &Value) -> Result<(), String> {
     let name = tool(step);
@@ -678,6 +701,10 @@ fn get_ready(sh: &Shared, before: &Value, step: &Value) -> Result<(), String> {
     {
         if !until(10_000, &|| mac::is_front(&path)) {
             return Err(if taken_back() { STOPPED.into() } else { format!("{app} did not come to the front in time") });
+        }
+        #[cfg(target_os = "macos")]
+        if new_browser_tab(before, step) && mac::is_front(&path) {
+            return Ok(());
         }
         until(1500, &|| ax::front().is_some_and(|p| mac::windows().iter().any(|w| w.pid == p)));
     }

@@ -26,6 +26,12 @@ struct Tab {
 const SHOWN: usize = 80;
 
 pub fn act(a: &Value) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    if a["do"] == "go" && a["exact"] == true {
+        let app = a["app"].as_str().filter(|name| supported(name)).ok_or("Which supported browser?")?;
+        let title = a["to"].as_str().filter(|title| !title.trim().is_empty()).ok_or("Which tab title?")?;
+        return switch(app, title, &crate::mcp::taken_back);
+    }
     let app = browser(a)?;
     match a["do"].as_str().unwrap_or("") {
         "list" => {
@@ -148,6 +154,151 @@ fn close(app: &str, t: &Tab) -> Result<(), String> {
     mac::applescript(&format!("tell application {} to close tab {} of window {}", quote(app), t.n, t.window)).map(drop)
 }
 
+#[cfg(target_os = "macos")]
+pub fn supported(app: &str) -> bool {
+    ["Comet", "Google Chrome", "Brave Browser", "Microsoft Edge", "Chromium"].iter().any(|name| name.eq_ignore_ascii_case(app))
+}
+
+#[cfg(target_os = "macos")]
+fn unique<'a>(all: &'a [Tab], want: &str) -> Result<&'a Tab, String> {
+    let mut hits = all.iter().filter(|t| t.title.trim().to_lowercase() == want.trim().to_lowercase());
+    let t = hits.next().ok_or("Which tab? I couldn't find that exact title.")?;
+    if hits.next().is_some() {
+        return Err("Which window has the tab you mean? More than one has that title.".into());
+    }
+    Ok(t)
+}
+
+#[cfg(target_os = "macos")]
+fn already(t: &Tab, active: bool) -> bool {
+    active && t.window == 1 && t.front
+}
+
+#[cfg(target_os = "macos")]
+fn checked_script(app: &str, t: &Tab, window_id: u64, tab_id: u64) -> String {
+    // Check the stable IDs as well as the positions. A navigation can change the
+    // page without changing either ID. Recheck after activation before reporting.
+    let check = format!(r#"if mode of w is not "normal" or id of w is not {window_id} then return "changed"
+set picked to tab {n} of w
+if id of picked is not {tab_id} then return "changed"
+considering case
+if title of picked is not {title} or URL of picked is not {url} then return "changed"
+end considering"#, n=t.n, title=quote(&t.title), url=quote(&t.url));
+    format!(r#"tell application {app}
+if not running then return "changed"
+set w to window {window}
+{check}
+if active tab index of w is not {n} then set active tab index of w to {n}
+if index of w is not 1 then set index of w to 1
+if not frontmost then activate
+repeat 10 times
+if frontmost and id of front window is {window_id} then
+set w to front window
+{check}
+if active tab index of w is {n} then return "verified"
+end if
+delay 0.02
+end repeat
+return "uncertain"
+end tell"#, app=quote(app), window=t.window, n=t.n)
+}
+
+#[cfg(target_os = "macos")]
+pub fn switch(app: &str, want: &str, cancelled: &dyn Fn() -> bool) -> Result<String, String> {
+    use crate::engine::{cmd, run_until};
+    use std::time::Duration;
+    if crate::mcp::dry() || cancelled() || !supported(app) { return Err("Stopped".into()); }
+    let app = mac::apps().into_iter().filter(|(name, _)| name.eq_ignore_ascii_case(app)).collect::<Vec<_>>();
+    let [(app, path)] = app.as_slice() else { return Err("Which browser installation do you mean?".into()) };
+    if private::is(app, "") || !mac::owners().iter().any(|(_, name)| name == app) {
+        return Err("The browser is private or unavailable.".into());
+    }
+    let script = format!(r#"set f to character id 31
+set rows to ""
+tell application {}
+if not running then return ""
+set rows to (frontmost as text) & linefeed
+repeat with i from 1 to count of windows
+set w to window i
+if mode of w is "normal" then
+set a to active tab index of w
+set ids to id of every tab of w
+set names to title of every tab of w
+set links to URL of every tab of w
+repeat with j from 1 to count of ids
+set rows to rows & i & f & j & f & (j is a) & f & (id of w) & f & (item j of ids) & f & (item j of links) & f & (item j of names) & linefeed
+end repeat
+end if
+end repeat
+end tell
+return rows"#, quote(&path.to_string_lossy()));
+    let unavailable = "I couldn't verify the browser tabs.";
+    let execute = |script: &str| {
+        if cancelled() { return Err("Stopped"); }
+        let mut command = cmd("osascript");
+        command.arg("-");
+        let (ok, output, _) = run_until(command, Some(script), Duration::from_secs(5), cancelled).map_err(|_| unavailable)?;
+        if !ok || cancelled() { return Err(unavailable); }
+        Ok(output)
+    };
+    let report = execute(&script)?;
+    let mut lines = report.lines();
+    let active = lines.next() == Some("true");
+    let mut all = Vec::new();
+    let mut ids = Vec::new();
+    for row in lines.filter(|line| !line.is_empty()) {
+        let parts = row.split('\u{1f}').collect::<Vec<_>>();
+        let [window, n, front, wid, tid, url, title] = parts.as_slice() else { return Err(unavailable.into()) };
+        if !matches!(*front, "true" | "false") || title.chars().any(char::is_control) || url.chars().any(char::is_control) {
+            return Err(unavailable.into());
+        }
+        let t = Tab { window: window.parse().map_err(|_| unavailable)?, n: n.parse().map_err(|_| unavailable)?, front: *front == "true", title: title.to_string(), url: url.to_string() };
+        ids.push((wid.parse().map_err(|_| unavailable)?, tid.parse().map_err(|_| unavailable)?));
+        all.push(t);
+    }
+    let t = unique(&all, want)?;
+    if private::is(app, &t.title) || game::page(&t.url).is_err() || t.url.is_empty() {
+        return Err(unavailable.into());
+    }
+    if cancelled() {
+        return Err("Stopped".into());
+    }
+    if !already(t, active) {
+        let (wid, tid) = ids[all.iter().position(|tab| std::ptr::eq(tab, t)).unwrap()];
+        let script = checked_script(&path.to_string_lossy(), t, wid, tid);
+        let status = execute(&script)?;
+        if status.trim() != "verified" {
+            return Err("The tab changed or I couldn't verify the switch.".into());
+        }
+    }
+    Ok(format!("In front now: {}", one_line(&t.title, 80)))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+pub fn fixture(a: &Value) -> Option<Result<String, String>> {
+    let dir = crate::engine::rehearsal()?;
+    let file = dir.join("browser.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
+    let tabs = state["tabs"].as_array()?.iter().enumerate().map(|(i, title)| Tab {
+        window: 1, n: i + 1, front: state["active"] == i + 1, title: title.as_str().unwrap_or("").into(), url: "https://example.test".into()
+    }).collect::<Vec<_>>();
+    Some((|| {
+        if a["app"] != state["app"] || state["private"] == true {
+            return Err("Browser unavailable".into());
+        }
+        let target = unique(&tabs, a["to"].as_str().unwrap_or(""))?;
+        if !already(target, true) {
+            state["active"] = json!(target.n);
+            std::fs::write(&file, state.to_string()).map_err(|e| e.to_string())?;
+        }
+        let verified: Value = serde_json::from_slice(&std::fs::read(&file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        if verified["active"] != target.n || verified["tabs"][target.n - 1] != target.title {
+            return Err("Tab changed".into());
+        }
+        Ok(format!("In front now: {}", target.title))
+    })())
+}
+
 fn matching<'a>(all: &'a [Tab], want: &str) -> Option<&'a Tab> {
     let want = mac::words(want);
     let fits = |t: &str| {
@@ -231,6 +382,27 @@ mod tests {
 
     fn tab(window: usize, n: usize, front: bool, url: &str, title: &str) -> Tab {
         Tab { window, n, front, url: url.into(), title: title.into() }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn guarded_switch_requires_one_verified_tab() {
+        let target = tab(2, 3, false, "https://example.test", "Project Atlas");
+        let mut all = vec![tab(1, 1, true, "https://other.test", "Inbox"), target.clone()];
+        assert_eq!(unique(&all, "project atlas").unwrap(), &target);
+        assert!(unique(&all, "Atlas").is_err());
+        all.push(tab(1, 2, false, "https://another.test", "Project Atlas"));
+        assert!(unique(&all, "Project Atlas").is_err());
+        let mut active = target.clone();
+        active.window = 1;
+        active.front = true;
+        assert!(already(&active, true));
+        assert!(!already(&active, false));
+        assert!(!already(&target, true));
+        let script = checked_script("Comet", &target, 41, 12);
+        assert!(script.contains("id of w") && script.contains("id of picked"));
+        assert!(script.contains("mode of w") && script.contains("active tab index"));
+        assert!(script.contains("return \"verified\""));
     }
 
     #[cfg(target_os = "macos")]

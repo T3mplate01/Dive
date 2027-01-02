@@ -647,6 +647,9 @@ impl Shared {
                 return mouth.push(v);
             }
         }
+        if matches!(v["t"].as_str(), Some("ack" | "did" | "said" | "problem" | "step")) && self.busy.load(SeqCst) && let Some(ended) = trip::busy() {
+            trip::mark(Some(ended), "ui", Instant::now());
+        }
         (self.emit)(v);
     }
 
@@ -761,12 +764,15 @@ impl Shared {
         self.epoch.fetch_add(1, SeqCst);
         *lock(&self.drop_before) = Instant::now();
         if let Some(waiting) = lock(&self.inbox).as_mut() {
-            waiting.clear();
+            for job in waiting.drain(..) { trip::release(job.ended); }
         }
     }
 
     fn queue(&self, job: Job) {
-        let _ = lock(&self.jobs).send(job);
+        let ended = job.ended;
+        let measure = job.via != AHEAD && job.via != "refresh";
+        if measure { trip::enqueue(ended); }
+        if lock(&self.jobs).send(job).is_err() && measure { trip::release(ended); }
     }
 
     pub fn stop(&self) {
@@ -986,8 +992,14 @@ fn junk(t: &str) -> bool {
 
 // The last of what was said and done, up to so many characters.
 pub fn history_text(sh: &Shared, most: usize) -> String {
+    history_before(sh, most, "")
+}
+
+fn history_before(sh: &Shared, most: usize, current: &str) -> String {
+    let history = lock(&sh.history);
+    let skip = history.last().is_some_and(|(who, text)| who == "User" && !text.is_empty() && current.ends_with(text));
     let mut room = most;
-    let mut all: Vec<String> = lock(&sh.history).iter().rev().map(|(w, s)| format!("{w}: {s}\n")).take_while(|l| { room = room.saturating_sub(l.len()); room > 0 }).collect();
+    let mut all: Vec<String> = history.iter().rev().skip(usize::from(skip)).map(|(w, s)| format!("{w}: {s}\n")).take_while(|l| { room = room.saturating_sub(l.len()); room > 0 }).collect();
     all.reverse();
     all.concat()
 }
@@ -997,7 +1009,11 @@ const RECAP: usize = 24_000;
 
 // What a conversation that starts anew has to know.
 fn recap(sh: &Shared) -> String {
-    let now = history_text(sh, RECAP);
+    recap_for(sh, "")
+}
+
+fn recap_for(sh: &Shared, current: &str) -> String {
+    let now = history_before(sh, RECAP, current);
     let room = RECAP.saturating_sub(now.len());
     let past = lock(&sh.past).clone();
     let from = past.char_indices().map(|(i, _)| i).find(|i| past.len() - i <= room).unwrap_or(past.len());
@@ -1064,6 +1080,8 @@ struct Talk<'a> {
     kept: bool,
     // The last steps did not all work.
     failed: bool,
+    // A provider can disappear before it reports a result.
+    attempted: bool,
     all: String,
     last: String,
 }
@@ -1096,6 +1114,7 @@ impl Talk<'_> {
     }
 
     fn doing(&mut self, what: &str) {
+        self.attempted = true;
         let plan = what.starts_with("do ");
         self.showed |= what.starts_with("show ") || plan && what.contains(r#""tool":"show""#);
         // Its steps are counted one by one.
@@ -1109,7 +1128,7 @@ impl Talk<'_> {
 
     fn did(&mut self, tool: &str, result: &str, bad: bool) {
         self.kept |= tool == "remember" && !bad && result.contains("Remembered: ") || tool == "do" && plan::remembered(result);
-        self.failed = bad || tool == "do" && plan::stuck(result);
+        self.failed = bad || tool == "do" && plan::stuck(result) || result.contains(crate::mcp::ELSE);
         if tool == "do" {
             if !bad && !result.starts_with(plan::NOTHING) {
                 self.silent = true;
@@ -1120,10 +1139,10 @@ impl Talk<'_> {
         }
         trip::acted(self.ended, tool);
         // What Dive holds back is told to the AI, in words that are only for it.
-        if bad && ["Not done", "Not clicked", "Stopped"].iter().any(|p| result.trim_start().starts_with(p)) {
+        if self.failed && ["Not done", "Not clicked", "Stopped"].iter().any(|p| result.trim_start().starts_with(p)) {
             return self.sh.log(one_line(result, 200));
         }
-        if bad {
+        if self.failed {
             return self.sh.problem(one_line(result, 300));
         }
         self.sh.log(format!("{} ({} ms after you finished)", one_line(result, 160), self.ended.elapsed().as_millis()));
@@ -1305,7 +1324,7 @@ enum Turn {
 // When the internet connection is lost, Dive goes on once it is back, with a new look at the screen.
 fn think(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, text: &str, jpegs: &[Vec<u8>], via: &str) -> Result<String, String> {
     let mut r = try_think(sh, brain, t, text, jpegs, via);
-    while r.is_err() && !t.stopped {
+    while r.is_err() && !t.stopped && !t.attempted && !trip::started(t.ended) {
         match net::back(sh, t.epoch) {
             net::Line::Gone => break,
             net::Line::Stopped => {
@@ -1331,21 +1350,32 @@ fn try_think(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, text: &str, 
     let cfg = lock(&sh.cfg).clone();
     if *lock(&sh.provider) == "codex" {
         *brain = None;
+        let reason = if text.starts_with("[That was an order") { "no_action" }
+            else if text.starts_with("[You wrote the tool") { "written_call" }
+            else if text.starts_with("[The internet connection") { "connection" }
+            else if text.starts_with("[Nothing of that") { "memory" }
+            else if text.starts_with("[You said that") { "writing" }
+            else { "request" };
+        trip::attempt(t.ended, reason);
         trip::ai(t.ended, if cfg.codex_model.is_empty() { "gpt" } else { &cfg.codex_model });
         trip::mark(Some(t.ended), "asked", Instant::now());
-        let p = format!("{}\n\n{}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), for_gpt(), recap(sh));
+        let p = format!("{}\n\n{}\n\n{}", system(cfg.words, &cfg.theirs(), Who::Gpt), for_gpt(), recap_for(sh, text));
+        let prompt = p + &format!("User: {text}\nDive:");
+        trip::phase(t.ended, "prompt_end", None);
         let epoch = t.epoch;
         let stop = || sh.cut.load(SeqCst) || sh.epoch.load(SeqCst) != epoch;
         let waiting = || *lock(&sh.task) == "waiting";
-        let r = brain::codex(&work, &(p + &format!("User: {text}\nDive:")), jpegs, &cfg, false, &stop, &waiting, &mut |ev| match ev {
+        let r = brain::codex(&work, &prompt, jpegs, &cfg, Some(t.ended), &stop, &waiting, &mut |ev| match ev {
             Ev::Tool(what) => t.doing(&what),
             Ev::ToolDone(tool, r, bad) => t.did(&tool, &r, bad),
             _ => {}
         });
-        (0..jpegs.len()).for_each(|i| drop(fs::remove_file(work.join(format!("picture-{i}.jpg")))));
         if stop() {
             t.stopped = true;
             return Ok(String::new());
+        }
+        if r.is_err() && (t.attempted || trip::started(t.ended)) {
+            return Err("The connection ended after a tool started. Check the result before continuing.".into());
         }
         return r;
     }
@@ -1376,6 +1406,7 @@ fn try_think(sh: &Shared, brain: &mut Option<Claude>, t: &mut Talk, text: &str, 
         };
         match turn {
             Turn::Reply(r) => return Ok(r),
+            Turn::Retry(e) | Turn::Broke(e) if t.attempted => return Err(e),
             Turn::Broke(e) if e == net::LOST => return Err(e),
             Turn::Retry(_) if attempt == 0 && t.all.trim().is_empty() && !t.stopped => {}
             Turn::Broke(_) if attempt == 0 && !t.stopped => {
@@ -1434,7 +1465,7 @@ fn leave_to(sh: &Shared, t: &mut Talk, (asked, jpegs): (&str, &[Vec<u8>]), what:
             Turn::Retry(e) | Turn::Broke(e) => why = e,
         }
         // Once it did something, the whole part again would do it twice.
-        if lock(&sh.doing).1.len() > done.len() || t.silent || why == net::LOST {
+        if lock(&sh.doing).1.len() > done.len() || t.attempted || why == net::LOST {
             break;
         }
     }
@@ -1734,11 +1765,16 @@ fn at_once(sh: &Shared, text: &str, steps: &[Quick], ended: Instant, epoch: u64,
     let mut lately = lock(&sh.lately);
     *lately = (Some(ended), Vec::new());
     for q in steps {
-        if sh.epoch.load(SeqCst) != epoch {
+        if sh.epoch.load(SeqCst) != epoch || sh.cut.load(SeqCst) {
             return true;
         }
-        match quick::run(sh, q) {
+        let result = quick::run(sh, q);
+        if sh.epoch.load(SeqCst) != epoch || sh.cut.load(SeqCst) { return true; }
+        match result {
             Some(Ok(r)) => {
+                if matches!(q, Quick::Tool("tabs", a) if a["exact"] == true) {
+                    trip::mark(Some(ended), "verified", Instant::now());
+                }
                 lately.1.push((q.clone(), r.clone()));
                 sh.log(format!("{r} ({} ms after you finished)", ended.elapsed().as_millis()));
                 sh.send(if matches!(q, Quick::Plan(_)) { json!({ "t": "ack" }) } else { json!({ "t": "did", "text": r }) });
@@ -1751,7 +1787,12 @@ fn at_once(sh: &Shared, text: &str, steps: &[Quick], ended: Instant, epoch: u64,
                 failed = true;
                 break;
             }
-            None => return false,
+            None => {
+                if !done.is_empty() {
+                    lock(&sh.notes).push(format!("[Already completed: {}. Continue only with the remaining steps.] ", done.join("; ")));
+                }
+                return false;
+            }
         }
     }
     drop(lately);
@@ -1885,6 +1926,7 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
     sh.cut.store(false, SeqCst);
     sh.going.store(epoch, SeqCst);
     trip::under_way(ended);
+    list::new_order();
     // What they objected to was the request before this one.
     lock(&sh.objection).take();
     *lock(&sh.doing) = (text.clone(), Vec::new());
@@ -1892,7 +1934,7 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
     keep_talking(sh);
     let room = words::room(&text);
     let most = room.unwrap_or(0).max(lock(&sh.cfg).words);
-    let mut t = Talk { sh, epoch, most, ended, shown: false, silent: false, showed: false, asks: asks(&text), told: false, stopped: false, kept: false, failed: false, all: String::new(), last: String::new() };
+    let mut t = Talk { sh, epoch, most, ended, shown: false, silent: false, showed: false, asks: asks(&text), told: false, stopped: false, kept: false, failed: false, attempted: false, all: String::new(), last: String::new() };
     if let Some(all) = steps
         && at_once(sh, &text, &all, ended, epoch, via)
     {
@@ -1907,6 +1949,7 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
     let earlier = lock(&sh.orders).earlier();
     let locked = |g: &Guess| fits_but_locked(g, earlier, &text, mark, &notes, &note, epoch);
     let key = key(&mut lock(&sh.orders), &text, mark, &notes, &note);
+    trip::mark(Some(ended), "context_start", Instant::now());
     let (ask, jpegs) = match (guess.take_if(|g| g.fits(&text, &key, epoch) || locked(g)), brain.as_mut()) {
         (Some(g), Some(b)) => {
             sh.log(format!("The AI was already on it for {} ms", g.at.elapsed().as_millis()));
@@ -1920,23 +1963,24 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
             message(sh, &text, &(key + &led), &mut Vec::new())
         }
     };
+    trip::mark(Some(ended), "context_end", Instant::now());
     lock(&sh.history).push(("User".into(), text.clone()));
     let mut reply = think(sh, brain, &mut t, &ask, &jpegs, via);
-    if reply.as_ref().is_ok_and(|r| wrote_a_call(r) || wrote_a_call(&t.all)) {
+    if !t.attempted && reply.as_ref().is_ok_and(|r| wrote_a_call(r) || wrote_a_call(&t.all)) {
         sh.log("It wrote a tool call down instead of making it, so it tries again");
         t.reset();
         reply = think(sh, brain, &mut t, "[You wrote the tool call as text, so nothing happened. Call the tool itself now.]", &[], via);
     }
     let ignored = |r: &String| r.trim().is_empty() || r.contains(QUIET);
     // What it was told is clicked already may be all of it, and once more would undo it.
-    if !t.silent && !t.stopped && !watch::TAKEN.load(SeqCst) && (led.is_empty() || lock(&sh.cfg).quick() && words::several(&text)) && (lock(&sh.cfg).quick() || !note.contains("[Sounded like")) && (words::order(&text) || words::passes_on(&text)) && reply.as_ref().is_ok_and(ignored) {
+    if !t.attempted && !t.silent && !t.stopped && !watch::TAKEN.load(SeqCst) && (led.is_empty() || lock(&sh.cfg).quick() && words::several(&text)) && (lock(&sh.cfg).quick() || !note.contains("[Sounded like")) && (words::order(&text) || words::passes_on(&text)) && reply.as_ref().is_ok_and(ignored) {
         sh.log("It did nothing for an order, so it is told again");
         t.reset();
         reply = think(sh, brain, &mut t, &format!("{led}[That was an order to you: \"{text}\". Do it now, except what was already done for it. If nothing is left to do, reply only {QUIET}]"), &[], via);
     }
     // It would say "Understood." without having kept it.
     let unkept = |t: &Talk, r: &Result<String, String>| memory::asks(&text) && !t.kept && !t.stopped && r.as_ref().is_ok_and(|r| ignored(r) || needless(&t.text(r), false, false, false));
-    if unkept(&t, &reply) {
+    if !t.attempted && unkept(&t, &reply) {
         sh.log("It kept nothing of what it had to remember, so it is told again");
         t.reset();
         reply = think(sh, brain, &mut t, &format!("[Nothing of that was kept yet: \"{text}\". Keep it now with remember, as a whole sentence that is still clear next week. If you cannot, say why in a few words.]"), &[], via);
@@ -1946,7 +1990,7 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
         }
     }
     // An AI that does not think sometimes only says what it had to write down.
-    if !t.silent && !t.stopped && words::to_write(&text) && crate::game::note().is_empty() && reply.as_ref().is_ok_and(|r| !ignored(r) && !r.trim_end().ends_with('?')) {
+    if !t.attempted && !t.silent && !t.stopped && words::to_write(&text) && crate::game::note().is_empty() && reply.as_ref().is_ok_and(|r| !ignored(r) && !r.trim_end().ends_with('?')) {
         sh.log("It said it but wrote nothing, so it is told again");
         let again = think(sh, brain, &mut t, &format!("[You said that, but nothing was written where they asked. Write it there now. If they did not mean a place on the screen, or there is a reason not to, reply only {QUIET}]"), &[], via);
         reply = if t.silent || t.stopped || again.is_err() { again } else { reply };
@@ -1978,13 +2022,16 @@ fn carry_out(sh: &Shared, brain: &mut Option<Claude>, guess: &mut Option<Guess>,
         let q = t.text(r);
         crate::gate::asked(&q).is_some() || words::asks_leave(&q)
     });
-    if let Some(q) = reply.as_ref().ok().map(|r| t.text(r)).filter(|q| !asking && !t.stopped && words::clueless(q)) {
+    if !t.attempted && let Some(q) = reply.as_ref().ok().map(|r| t.text(r)).filter(|q| !asking && !t.stopped && words::clueless(q)) {
         sh.log(format!("\"{q}\" is no answer, so it looks it up"));
         t.reset();
         reply = think(sh, brain, &mut t, FIND_OUT, &[], via);
     }
-    if !asking && words::endless(&text) {
+    if !asking && !t.failed && words::endless(&text) {
         reply = go_on(sh, brain, &mut t, reply, &text, via);
+    }
+    if t.failed && !t.stopped && reply.as_ref().is_ok_and(ignored) {
+        reply = Err("I couldn't finish that action. Check the result before trying again.".into());
     }
     if !t.shown && reply.as_ref().is_ok_and(|r| !r.contains(QUIET)) && !t.silent {
         trip::mark(Some(ended), "shown", Instant::now());
@@ -2267,6 +2314,7 @@ pub fn worker(sh: Arc<Shared>, rx: Receiver<Job>) {
             continue;
         }
         if job.at < *lock(&sh.drop_before) {
+            if job.via != AHEAD { trip::release(job.ended); }
             continue;
         }
         used = now();
@@ -2292,6 +2340,8 @@ pub fn worker(sh: Arc<Shared>, rx: Receiver<Job>) {
             }
             continue;
         }
+        let ended = job.ended;
+        trip::mark(Some(ended), "dequeue", Instant::now());
         handle(&sh, &mut brain, &mut guess, job);
         take_back(&sh, &mut brain, &mut guess);
         sh.busy.store(false, SeqCst);
@@ -2305,6 +2355,7 @@ pub fn worker(sh: Arc<Shared>, rx: Receiver<Job>) {
             spare = fresh(&sh);
         }
         rested = Instant::now();
+        trip::release(ended);
     }
 }
 
@@ -2579,6 +2630,9 @@ pub fn route(sh: &Shared, text: String, via: &'static str, ended: Instant, note:
             return;
         }
         let answers = lock(&sh.orders).waits_for_answer();
+        if let Some(wait) = lock(&sh.orders).approval_wait(ended) {
+            trip::mark(Some(ended), "approval_wait", ended + wait);
+        }
         lock(&sh.orders).hear(&text, busy);
         let saved = keep_rules(sh);
         let off = later::forbidden(sh, &text);
@@ -2717,6 +2771,7 @@ fn hand_over(sh: &Shared, job: Job) {
     let asked = questions(&mut lock(&sh.mouth));
     lock(&sh.unasked).extend(asked);
     if let Some(waiting) = lock(&sh.inbox).as_mut() {
+        trip::enqueue(job.ended);
         waiting.push(job);
         return;
     }
@@ -4126,6 +4181,10 @@ impl Muffled {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "latency.rs"]
+mod latency;
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -4389,7 +4448,7 @@ pub mod tests {
     fn an_answer_survives_a_stray_quiet() {
         let (sh, _rx) = shared();
         let last = |all: &str, silent: bool| {
-            let mut t = Talk { sh: &sh, epoch: 0, most: MOST, ended: Instant::now(), shown: false, silent, showed: false, asks: !silent, told: false, stopped: false, kept: false, failed: false, all: all.into(), last: String::new() };
+            let mut t = Talk { sh: &sh, epoch: 0, most: MOST, ended: Instant::now(), shown: false, silent, showed: false, asks: !silent, told: false, stopped: false, kept: false, failed: false, attempted: false, all: all.into(), last: String::new() };
             finish(&sh, &mut t, all, "voice");
             lock(&sh.history).last().unwrap().1.clone()
         };

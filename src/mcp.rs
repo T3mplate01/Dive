@@ -646,6 +646,12 @@ fn call(name: &str, a: &Value) -> Result<String, String> {
     step(name, a)
 }
 
+#[cfg(target_os = "macos")]
+pub fn switch_tab(a: &Value, cancelled: &dyn Fn() -> bool) -> Result<String, String> {
+    ready(None, "tabs", a)?;
+    crate::tabs::switch(a["app"].as_str().unwrap_or_default(), a["to"].as_str().unwrap_or_default(), cancelled)
+}
+
 // One action, with everything that is asked and checked right before it.
 fn idle(script: &str) -> bool {
     let s = script.trim().to_lowercase();
@@ -693,6 +699,14 @@ pub fn step(name: &str, a: &Value) -> Result<String, String> {
         "type_text" | "press_keys" => Some(None),
         _ => None,
     };
+    #[cfg(target_os = "macos")]
+    if dry() && name == "tabs" && a["exact"] == true {
+        #[cfg(test)]
+        if let Some(result) = crate::tabs::fixture(a) {
+            return result;
+        }
+        return Err("No browser adapter in this rehearsal.".into());
+    }
     let ready = match fake_screen() {
         Some(f) if std::env::var_os("DIVE_SAID").is_some() => rehearse(name, a, &f).map(|()| Value::Null)?,
         Some(f) => answered(json!({ "may": name, "args": a, "under": written_there(name, a, &f) }))?,
@@ -850,6 +864,8 @@ fn reply(m: &Value, mind: bool) -> Option<Value> {
             }
             let said = |t: String| json!({ "type": "text", "text": t });
             let r = match name {
+                "" => Err("Unknown or unavailable tool".into()),
+                "open" if !["app", "url", "search", "settings", "path"].iter().any(|key| p["arguments"][*key].as_str().is_some_and(|s| !s.trim().is_empty())) => Err("What should I open?".into()),
                 _ if pictured(name, &p["arguments"]) => look(name, &p["arguments"]),
                 "do" if repeated(name, &p["arguments"]) => Ok(json!([said(TWICE.into())])),
                 "do" => match hand::ask(json!({ "do": p["arguments"], "id": p["_meta"]["claudecode/toolUseId"] })) {

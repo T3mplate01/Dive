@@ -305,6 +305,27 @@ pub fn steps(w: &World, said: &str) -> Option<Vec<Quick>> {
     }
     let said = opened(said);
     let t = tidy(said);
+    #[cfg(target_os = "macos")]
+    if !w.asked && !said.trim_end().ends_with('?')
+        && let Some((head, app)) = split_last(&t, " in ")
+        && crate::tabs::supported(app)
+        && w.apps.iter().filter(|(name, _)| name.eq_ignore_ascii_case(app)).count() == 1
+        && let Some(name) = first(head, &["switch to the ", "go to the "]).and_then(|r| cut_end(r, " tab"))
+        && !name.is_empty() && !name.contains([';', '?', '\n'])
+        && !name.split_whitespace().any(|word| ["next", "previous", "new", "last", "first", "this", "that", "other", "current", "and", "then", "or", "second", "third", "it", "a", "any", "one"].contains(&word.to_lowercase().as_str()))
+    {
+        return Some(vec![Quick::Tool("tabs", json!({"app": app.to_lowercase(), "do": "go", "to": name, "exact": true}))]);
+    }
+    #[cfg(target_os = "macos")]
+    if !w.asked && !said.trim_end().ends_with('?')
+        && let Some((request, browser)) = main_words(&t).rsplit_once(" in ")
+        && matches!(request, "open new tab" | "new tab" | "create new tab" | "make new tab")
+        && let Some((app, _)) = w.apps.iter().find(|(name, _)| name.eq_ignore_ascii_case(browser))
+        && w.apps.iter().filter(|(name, _)| name.eq_ignore_ascii_case(browser)).count() == 1
+        && BROWSERS.contains(&browser)
+    {
+        return Some(vec![Quick::Plan(vec![step("open", json!({"app":app})), step("press_keys", json!({"keys":"cmd+t"}))])]);
+    }
     let calm = || one(w, polite(without(&t, &[], &HURRY))).filter(|q| !matches!(q, Quick::Search { .. }));
     // It gets a tab of its own anyway.
     let tab = || one(w, cut_end(&t, " in a new tab")?).filter(|q| matches!(q, Quick::Site { .. } | Quick::Search { .. }));
@@ -1790,9 +1811,16 @@ pub fn run(sh: &Shared, q: &Quick) -> Option<Result<String, String>> {
             if let Some((x, y)) = off_window().filter(|_| *name == "scroll" && !dry) {
                 (args["x"], args["y"]) = (json!(x), json!(y));
             }
+            #[cfg(target_os = "macos")]
+            if *name == "tabs" && args["exact"] == true && !dry {
+                let epoch = sh.epoch.load(std::sync::atomic::Ordering::SeqCst);
+                let stopped = || sh.cut.load(std::sync::atomic::Ordering::SeqCst) || sh.epoch.load(std::sync::atomic::Ordering::SeqCst) != epoch;
+                return Some(mcp::switch_tab(&args, &stopped));
+            }
             match mcp::step(name, &args) {
                 Ok(r) => Ok(r),
                 // Without a music app, "pause" is about the one button of that name in front, like that of a timer.
+                Err(e) if *name == "tabs" && args["do"] == "go" => return Some(Err(e)),
                 Err(_) if matches!(args["action"].as_str(), Some("play" | "pause")) => run(sh, &Quick::Press(named(args["action"].as_str()?, None)?))?,
                 Err(e) => {
                     sh.log(format!("Left {name} to the AI: {}", one_line(&e, 90)));
@@ -1812,6 +1840,7 @@ pub fn run(sh: &Shared, q: &Quick) -> Option<Result<String, String>> {
         }
         Quick::Plan(steps) => match crate::plan::alone(sh, steps.clone()) {
             Ok(r) => Ok(r),
+            Err(r) if sh.called_off() || r.contains(mcp::ELSE) => return Some(Err(r)),
             Err(r) => {
                 sh.log("Left the rest of it to the AI");
                 lock(&sh.notes).push(format!("[Dive began on this by itself, before you were asked: {r}\nGo on from there] "));
@@ -1855,6 +1884,19 @@ mod tests {
         let t = t.replace(&format!("{DARK}true\"}}"), r#"desk {"do":"dark","on":true}"#).replace(&format!("{DARK}false\"}}"), r#"desk {"do":"dark","on":false}"#);
         let t = t.replace(r#"applescript {"script":"tell application \"System Events\" to tell dock preferences to set autohide to true"}"#, r#"desk {"do":"taskbar","on":false}"#);
         [("Notes", "Notepad"), ("notes", "notepad"), ("finder", "file explorer"), ("terminal", "windows terminal"), ("calendar", "outlook")].iter().fold(t, |t, (a, b)| t.replace(a, b))
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn explicit_browser_tab_is_not_a_page_click() {
+        let w = super::world();
+        let order = "Switch to the Project Atlas tab in Comet";
+        assert!(matches!(steps(&w, "Open a new tab in Comet").as_deref(), Some([Quick::Plan(p)]) if p.len() == 2 && p[1]["args"]["keys"] == "cmd+t"));
+        assert!(matches!(steps(&w, order).as_deref(), Some([Quick::Tool("tabs", a)]) if a["do"] == "go" && a["app"] == "comet" && a["to"] == "Project Atlas"));
+        assert!(!matches!(steps(&w, "Click the Project Atlas button in Comet").as_deref(), Some([Quick::Tool("tabs", _)])));
+        assert!(!matches!(steps(&w, "Switch to the next tab in Comet").as_deref(), Some([Quick::Tool("tabs", _)])));
+        assert!(!matches!(steps(&w, "Switch to the Project Atlas tab in Firefox").as_deref(), Some([Quick::Tool("tabs", _)])));
+        assert!(!matches!(steps(&w, "Switch to the Project Atlas tab in Comet?").as_deref(), Some([Quick::Tool("tabs", _)])));
     }
 
     #[test]

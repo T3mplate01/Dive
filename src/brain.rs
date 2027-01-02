@@ -343,7 +343,7 @@ fn progress(v: &Value) -> Option<Ev> {
         "item.completed" if !looks(tool) => {
             let said: Vec<&str> = i["result"]["content"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect();
             let text = if said.is_empty() { i["error"]["message"].as_str().unwrap_or("").to_string() } else { said.join(" ") };
-            Some(Ev::ToolDone(tool.to_string(), text, i["status"] == "failed" || !i["error"].is_null()))
+            Some(Ev::ToolDone(tool.to_string(), text, i["status"] == "failed" || !i["error"].is_null() || i["result"]["isError"] == true))
         }
         _ => None,
     }
@@ -354,9 +354,24 @@ const THINKS: Duration = Duration::from_secs(120);
 
 #[allow(clippy::too_many_arguments)]
 // Beside the user's own work it may only look things up: nothing it reads there can make it touch the Mac.
-pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: bool, stop: &dyn Fn() -> bool, waiting: &dyn Fn() -> bool, on: &mut dyn FnMut(Ev)) -> Result<String, String> {
-    let out = work.join("reply.txt");
-    let _ = std::fs::remove_file(&out);
+pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, ended: Option<Instant>, stop: &dyn Fn() -> bool, waiting: &dyn Fn() -> bool, on: &mut dyn FnMut(Ev)) -> Result<String, String> {
+    let aside = ended.is_none();
+    let mark = |key, value| {
+        if let Some(e) = ended { crate::trip::phase(e, key, value); }
+    };
+    mark("bytes", Some(prompt.len()));
+    mark("images", Some(jpegs.len()));
+    mark("image_bytes", Some(jpegs.iter().map(Vec::len).sum()));
+    static INVOCATION: AtomicUsize = AtomicUsize::new(0);
+    let id = INVOCATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let files = work.join(format!("codex-{}-{id}", std::process::id()));
+    std::fs::create_dir(&files).map_err(|e| e.to_string())?;
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+    let _cleanup = Cleanup(files.clone());
+    let out = files.join("reply.txt");
     let mut c = cmd("codex");
     c.current_dir(work).args(["exec", "--json", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c"]).arg(format!("model_reasoning_effort={:?}", if cfg.effort == "none" { "low" } else { &cfg.effort })).arg("-o").arg(&out);
     let model = if cfg.codex_model.is_empty() { codex_own() } else { cfg.codex_model.clone() };
@@ -379,20 +394,32 @@ pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: 
     // It would be told that files are read-only, which holds for that shell alone, and then not even try with Dive's.
     c.args(["-c", "include_permissions_instructions=false", "-c", "include_environment_context=false"]);
     for (i, j) in jpegs.iter().enumerate() {
-        let file = work.join(format!("picture-{i}.jpg"));
+        let file = files.join(format!("picture-{i}.jpg"));
         std::fs::write(&file, j).map_err(|e| e.to_string())?;
         c.arg("-i").arg(file);
     }
     if let Some(sh) = crate::aside::APP.get() {
         crate::local::status(sh, if jpegs.is_empty() { "Sending context to ChatGPT" } else { "Sending images to ChatGPT" });
     }
+    mark("spawn_start", None);
     let mut child = apart(&mut c).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("Could not start ChatGPT: {e}"))?;
+    mark("spawned", None);
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(prompt.as_bytes());
+        if let Err(e) = stdin.write_all(prompt.as_bytes()) {
+            end_tree(child.id());
+            let _ = child.wait();
+            mark("exit", None);
+            return Err(e.to_string());
+        }
+        mark("input_written", None);
     }
     let lines = child.stdout.take().ok_or("no stdout")?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || BufReader::new(lines).lines().map_while(Result::ok).try_for_each(|l| tx.send(l)));
+    let mut pending = std::collections::HashMap::new();
+    let mut count = 0;
+    let mut completed = false;
+    let mut terminal_failure = false;
     let (start, mut last, mut doing, mut wrong) = (Instant::now(), Instant::now(), false, String::new());
     loop {
         if waiting() {
@@ -402,6 +429,7 @@ pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: 
         if stopped || last.elapsed() > patience(doing).max(THINKS) || start.elapsed() > LONGEST {
             end_tree(child.id());
             let _ = child.wait();
+            mark("exit", None);
             return Err(if stopped { STOPPED } else { "ChatGPT took too long" }.into());
         }
         let line = match rx.recv_timeout(Duration::from_millis(20)) {
@@ -411,15 +439,43 @@ pub fn codex(work: &Path, prompt: &str, jpegs: &[Vec<u8>], cfg: &Config, aside: 
         };
         last = Instant::now();
         let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if stop() { continue; }
+        mark("first_event", None);
+        let kind = v["type"].as_str().unwrap_or("");
+        if matches!(kind, "turn.completed" | "turn.failed") {
+            completed = kind == "turn.completed";
+            terminal_failure |= !completed;
+            mark("final_event", None);
+        }
+        let item = &v["item"];
+        if let Some(e) = ended
+            && item["server"] == "dive" && item["type"] == "mcp_tool_call"
+            && let Some(id) = item["id"].as_str()
+        {
+            if kind == "item.started" {
+                count += 1;
+                pending.insert(id.to_owned(), count);
+                crate::trip::tool(e, count, true, false, false);
+                if item["tool"].as_str().is_some_and(|name| !looks(name)) { mark("first_action", None); }
+            } else if kind == "item.completed" && let Some(index) = pending.remove(id) {
+                let failed = item["status"] == "failed" || !item["error"].is_null() || item["result"]["isError"] == true;
+                let verified = !failed && item["tool"] == "tabs" && item["arguments"]["exact"] == true
+                    && item["result"]["content"][0]["text"].as_str().is_some_and(|s| s.starts_with("In front now: "));
+                crate::trip::tool(e, index, false, failed, verified);
+            }
+        }
         if let Some(e) = v["error"]["message"].as_str().or(v["message"].as_str()) {
             wrong = e.to_string();
         }
         if let Some(ev) = progress(&v) {
-            doing = matches!(ev, Ev::Tool(_));
+            doing = !pending.is_empty() || matches!(ev, Ev::Tool(_));
             on(ev);
         }
     }
-    if !child.wait().is_ok_and(|s| s.success()) {
+    let success = child.wait().is_ok_and(|s| s.success());
+    mark("exit", None);
+    if stop() { return Err(STOPPED.into()); }
+    if !success || terminal_failure || !completed || !pending.is_empty() {
         return Err(if wrong.is_empty() { "ChatGPT stopped. Is it signed in?".into() } else { wrong });
     }
     std::fs::read_to_string(&out).map(|s| s.trim().to_string()).map_err(|e| e.to_string())
@@ -563,7 +619,7 @@ mod tests {
                 s.spawn(move || {
                     std::fs::create_dir_all(&work).unwrap();
                     let cfg = Config::from(&json!({ "codex_model": model, "fast_mode": fast }));
-                    let (t, r) = (Instant::now(), codex(&work, "What is the capital of Australia? One word.", &[], &cfg, false, &|| false, &|| false, &mut |_| {}));
+                    let (t, r) = (Instant::now(), codex(&work, "What is the capital of Australia? One word.", &[], &cfg, Some(Instant::now()), &|| false, &|| false, &mut |_| {}));
                     println!("{model:?} fast {fast}: {r:?} in {} ms", t.elapsed().as_millis());
                     assert!(r.unwrap().contains("Canberra"));
                 });
