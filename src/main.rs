@@ -223,12 +223,16 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
                     "hearing" => {
                         if v == "fast" { speech_download::cancel(); }
                         let sh = sh.clone();
-                        std::thread::spawn(move || start_ears(&sh));
+                        std::thread::spawn(move || start_ears(&sh, true));
                     }
                     "listen" | "speed" | "memory" | "fast_mode" => {}
                     "private_apps" => private::set(&v),
                     _ => engine::refresh(sh),
                 }
+            } else if key == "hearing" && matches!(v.as_str(), "musci" | "ark") && !sh.cohere.using_cohere(&v) {
+                // A manual selection may retry an experimental model that failed or timed out.
+                let sh = sh.clone();
+                std::thread::spawn(move || start_ears(&sh, true));
             }
             send_config(sh);
         }
@@ -302,7 +306,7 @@ pub fn send_config(sh: &Shared) {
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
-fn start_ears(sh: &Shared) {
+fn start_ears(sh: &Shared, retry_experimental: bool) {
     static ONE: Mutex<()> = Mutex::new(());
     let _one = lock(&ONE);
     let up = |e: &ears::Ears| e.ready() && !e.died();
@@ -318,6 +322,14 @@ fn start_ears(sh: &Shared) {
         return;
     }
     sh.cohere.stop();
+    // A slow experimental model must not enter an endless restart loop after a
+    // request times out. Keep the chosen download but use the fast recognizer;
+    // a deliberate selection (including clicking the same level) can retry it.
+    if !retry_experimental && matches!(profile.as_str(), "musci" | "ark") {
+        sh.log("The experimental speech model stopped or exceeded the response budget. Using Fast fallback; select it again to retry.");
+        send_config(sh);
+        return;
+    }
     let which = match name {
         None => "the fast speech model".into(),
         Some(name) => match sh.cohere.start_cohere(&profile) {
@@ -443,7 +455,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
     let own = sh.clone();
     std::thread::spawn(move || echo::serve(|t| own.log(t)));
     let s = sh.clone();
-    std::thread::spawn(move || start_ears(&s));
+    std::thread::spawn(move || start_ears(&s, true));
     let h = sh.clone();
     std::thread::spawn(move || hand::serve(h));
     let p = sh.clone();
@@ -507,7 +519,7 @@ fn begin(sh: &Arc<Shared>, rx: mpsc::Receiver<Job>, asked: mpsc::Receiver<mind::
             }
             if g.ears.died() || g.cohere.died() {
                 g.log("The speech server stopped, so it is starting again");
-                start_ears(&g);
+                start_ears(&g, false);
             }
         }
     });

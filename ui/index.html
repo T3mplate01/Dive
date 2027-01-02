@@ -608,8 +608,8 @@ function drawConfig(){
   if(document.activeElement!==$("#private"))$("#private").value=cfg.private_apps||"";
   const profiles={nano:["Light: Cohere Transcribe 2 Nano.",nano],cohere:["Medium: Cohere Transcribe 2.",cohere],musci:["High: Musci ASR (experimental).",musci],ark:["Extra High: ARK-ASR 3B (experimental).",ark]};
   const chosen=profiles[cfg.hearing];
-  const selected=chosen?(chosen[0]+(!chosen[1]?" Model unavailable; using Fast fallback.":!speechActive?" Starting or unavailable; using Fast fallback until ready.":" Ready.")):"Fast fallback: existing quick recognizers.";
-  $("#hearnote").textContent=selected+" Medium is the automatic default. High and Extra High are optional experiments with more memory use and potentially slower responses; they are not proven accuracy upgrades. All speech stays on your device.";
+  const selected=chosen?(chosen[0]+(!chosen[1]?" Model unavailable; using Fast fallback.":!speechActive?" Starting or unavailable; using Fast fallback until ready. If this level stopped, click it again to retry.":" Ready.")):"Fast fallback: existing quick recognizers.";
+  $("#hearnote").textContent=selected+" Medium is the automatic default. High and Extra High are optional experiments for fast hardware. They can be far slower than Medium; if a model exceeds the response budget, Dive returns to Fast fallback. They are not proven accuracy upgrades. All speech stays on your device.";
   drawSpeechDownload();renderSettingsNav();
 }
 let shortcuts={},rec=null,guided=false;
@@ -762,7 +762,7 @@ function drawOrders(){
 function order(h){if(h.at){orders.push(h);if(orders.length>60)orders.shift()}}
 $("#report").onclick=()=>{const v=$("#wrong").value.trim();if(!v){$("#wrong").focus();$("#reportnote").textContent="Write what went wrong first.";return}send({a:"report",v,at:+$("#which").value})};
 document.querySelectorAll("[data-allow]").forEach(b=>b.onclick=()=>send({a:"allow",v:b.dataset.allow}));
-document.querySelectorAll(".pick[data-k]").forEach(p=>p.querySelectorAll("button").forEach(b=>b.onclick=()=>{cfg[p.dataset.k]=["words","memory"].includes(p.dataset.k)?+b.dataset.v:b.dataset.v;drawConfig();send({a:"config",k:p.dataset.k,v:b.dataset.v})}));
+document.querySelectorAll(".pick[data-k]").forEach(p=>p.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(p.dataset.k==="hearing"&&cfg.hearing!==b.dataset.v)speechActive=false;cfg[p.dataset.k]=["words","memory"].includes(p.dataset.k)?+b.dataset.v:b.dataset.v;drawConfig();send({a:"config",k:p.dataset.k,v:b.dataset.v})}));
 $("#mine").onchange=e=>{const v=e.target.value.trim();cfg.instructions=v;send({a:"config",k:"instructions",v})};
 $("#private").onchange=e=>{const v=e.target.value.trim();cfg.private_apps=v;send({a:"config",k:"private_apps",v})};
 let sureUntil=0,working=false;

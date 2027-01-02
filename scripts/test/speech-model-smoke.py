@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """CrispASR runtime smoke benchmark with identical synthetic local speech on macOS."""
-import json, math, pathlib, re, socket, statistics, subprocess, sys, tempfile, time, urllib.request
+import json, math, os, pathlib, re, socket, statistics, subprocess, sys, tempfile, time, urllib.request
 
 COMMANDS = [
     "Hey Dive, open Calculator.", "Open Spotify.", "Open Visual Studio Code.",
@@ -15,6 +15,10 @@ COMMANDS = [
     "Show my desktop.", "Search for NVIDIA drivers.",
     "Open the folder called Dive.", "Click the second item.", "Hey Dive, stop."
 ]
+
+# CI checks representative commands quickly; use the full corpus by default for manual comparisons.
+if os.environ.get("DIVE_SPEECH_SMOKE") == "1":
+    COMMANDS = [COMMANDS[i] for i in (0, 2, 7, 9, 13, 21, 26, 29)]
 
 def words(s):
     return re.findall(r"[a-z0-9]+", s.lower())

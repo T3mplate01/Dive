@@ -66,6 +66,11 @@ const config = {t:"config",local:true,localAvailable:true,v:{mode:"local",guided
   }
   await page.evaluate(c=>window.dive({...c,v:{...c.v,hearing:"ark"},musci:true,ark:true,speechActive:true,speechDownload:{}}),assistant);
   assert((await page.locator("#hearnote").innerText()).includes("ARK-ASR 3B (experimental). Ready."));
+  await page.evaluate(c=>window.dive({...c,v:{...c.v,hearing:"ark"},musci:true,ark:true,speechActive:false,speechDownload:{}}),assistant);
+  assert((await page.locator("#hearnote").innerText()).includes("using Fast fallback"));
+  const retries=await page.evaluate(()=>window.sent.filter(x=>x.a==="config"&&x.k==="hearing"&&x.v==="ark").length);
+  await page.locator('.speech-levels [data-v="ark"]').click();
+  assert.equal(await page.evaluate(()=>window.sent.filter(x=>x.a==="config"&&x.k==="hearing"&&x.v==="ark").length),retries+1);
   await noOverflow(page);
   await page.locator("#close").click();await page.emulateMedia({reducedMotion:"reduce"});await page.evaluate(()=>window.dive({t:"state",v:"thinking"}));await page.waitForTimeout(100);
   assert(parseFloat(await page.locator("aside").evaluate(el=>getComputedStyle(el).transitionDuration))<.001);

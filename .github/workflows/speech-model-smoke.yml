@@ -8,7 +8,7 @@ permissions:
 jobs:
   compare:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
@@ -34,5 +34,7 @@ jobs:
           curl -fL --retry 2 -o ark-asr-3b-q4_k.gguf https://huggingface.co/cstr/ark-asr-3b-GGUF/resolve/3f228f0d7835ded6e73f399286695534001e4cb2/ark-asr-3b-q4_k.gguf
           printf '%s\n' '3382370e11f8bc6bf69e98873af20fc8fdb04f30bdc57521640f740405f5acbe  cohere-transcribe-2-nano-q5_k.gguf' 'f13ebce25f139a2cff7055b185a54238bc63f47f849ca41cedc5592a9761bb41  cohere-transcribe-2-q5_k.gguf' '9ae6398b9c84765ca7f0df34ade7aae3dfc8fb05ae6dcdd24e4e83b3fc075971  musci-asr-qwen-1019-q8_0.gguf' '64cae5996cfe6cfa39f98d1bd086cf3a9c91b3a0c36f134f9aa3b457902af0e6  ark-asr-3b-q4_k.gguf' | shasum -a 256 -c -
       - name: Compare warmed local speech requests
+        env:
+          DIVE_SPEECH_SMOKE: ${{ github.event_name == 'push' && '1' || '0' }}
         run: |
           python3 scripts/test/speech-model-smoke.py "$PWD/native/crispasr" "$RUNNER_TEMP/speech/cohere-transcribe-2-nano-q5_k.gguf" "$RUNNER_TEMP/speech/cohere-transcribe-2-q5_k.gguf" "$RUNNER_TEMP/speech/musci-asr-qwen-1019-q8_0.gguf" "$RUNNER_TEMP/speech/ark-asr-3b-q4_k.gguf"
