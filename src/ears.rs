@@ -50,8 +50,10 @@ fn find(names: &[&str]) -> Option<PathBuf> {
     names.iter().find_map(|n| dirs.iter().map(|d| h.join(d).join(n)).find(|p| p.exists()))
 }
 
+pub fn has_cohere_runtime() -> bool { beside("crispasr").is_some() }
+
 pub fn has_cohere_model(profile: &str) -> bool {
-    cohere_files(profile).and_then(find).is_some() && beside("crispasr").is_some()
+    cohere_files(profile).and_then(find).is_some() && has_cohere_runtime()
 }
 
 fn model() -> Option<PathBuf> {

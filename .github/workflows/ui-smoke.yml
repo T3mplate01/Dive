@@ -1,0 +1,40 @@
+name: UI smoke
+on:
+  pull_request:
+    paths:
+      - 'ui/**'
+      - 'scripts/test/ui-smoke.cjs'
+      - '.github/workflows/ui-smoke.yml'
+  push:
+    branches: [main, windows, 'feature/**']
+    paths:
+      - 'ui/**'
+      - 'scripts/test/ui-smoke.cjs'
+      - '.github/workflows/ui-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated test dependency
+        run: npm install --prefix "$RUNNER_TEMP/dive-ui-deps" --no-save --ignore-scripts playwright-core@1.62.1
+      - name: Exercise embedded interfaces
+        env:
+          NODE_PATH: ${{ runner.temp }}/dive-ui-deps/node_modules
+          DIVE_UI_SCREENSHOTS: ${{ runner.temp }}/dive-ui-screenshots
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          node scripts/test/ui-smoke.cjs
+      - name: Upload visual snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dive-UI-preview
+          path: ${{ runner.temp }}/dive-ui-screenshots/*.png
+          if-no-files-found: warn

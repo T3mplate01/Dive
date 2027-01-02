@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DIVE_DRY_RUN: "1"
       MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -32,9 +32,11 @@ jobs:
           xcrun --show-sdk-version
       - name: Test Rust
         run: cargo test --locked
-      - name: Build and verify preview image without the optional Cohere runtime
+      - name: Build and verify preview image with Cohere runtime
         run: |
+          command -v cmake || brew install cmake
           zsh scripts/dmg.sh --preview
+          test -x dist/Dive.app/Contents/MacOS/crispasr
           codesign --verify --deep --strict dist/Dive.app
           plutil -lint dist/Dive.app/Contents/Info.plist
           cd dist

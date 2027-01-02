@@ -36,6 +36,25 @@ iframe.pin{border:0;width:auto;height:auto;transform-origin:0 0;background:trans
 .ring{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2.5px solid #a78bfa;box-shadow:0 0 0 1px rgba(255,255,255,.7);animation:ring .42s ease-out forwards}
 @keyframes ring{from{transform:scale(.3);opacity:.9}to{transform:scale(1.5);opacity:0}}
 @media (prefers-reduced-motion:reduce){.ring{animation-duration:.01s}}
+
+/* Overlay motion remains non-interactive except the existing close controls. */
+:root{--ease:cubic-bezier(.22,.82,.22,1)}
+#focus{transition:opacity 210ms var(--ease)}
+#follow{border-radius:8px;transition:left 220ms var(--ease),top 220ms var(--ease),width 220ms var(--ease),height 220ms var(--ease),opacity 180ms var(--ease);box-shadow:0 0 0 2px rgba(255,214,10,.88),0 2px 10px rgba(0,0,0,.16)}
+#captions{background:#101827e8;box-shadow:0 7px 22px #0006,0 0 0 .5px #ffffff28;border-radius:15px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#paint{transition:opacity 190ms var(--ease)}
+.pin{transition:opacity 220ms var(--ease)}
+#me svg{transition:transform 150ms cubic-bezier(.2,.82,.22,1.1)}
+#me.press svg{transform:scale(.88)}
+.ring{border-color:#b8a7ff;animation:ring 360ms var(--ease) forwards}
+@keyframes ring{from{transform:scale(.34);opacity:.85}to{transform:scale(1.45);opacity:0}}
+.zone .x{transition:opacity 150ms var(--ease),background-color 120ms,transform 120ms var(--ease)}
+.zone .x:hover{background:#f8f6ff;transform:scale(1.07)}
+.zone .x:active{transform:scale(.93)}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
 </style>
 </head>
 <body>
@@ -352,3 +371,4 @@ send({a:"ready_overlay"});
 </script>
 </body>
 </html>
+

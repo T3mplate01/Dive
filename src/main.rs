@@ -68,6 +68,7 @@ mod second;
 mod sight;
 mod skim;
 mod sounds;
+mod speech_download;
 #[cfg_attr(windows, path = "win/start.rs")]
 mod start;
 mod tabs;
@@ -142,6 +143,15 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         "sort" if sh.local => drop(proxy.send_event(Ev::SortFolder)),
         "login" | "logout" | "browser" | "mute" | "go_on" if sh.local => {},
         "config" if sh.local && matches!(m["k"].as_str(), Some("voice" | "hearing")) => {},
+        "speechDownload" => speech_download::start(sh.clone(), &v, false),
+        "speechCancel" if !sh.local => {
+            speech_download::cancel();
+            // Cancel the automatic full download permanently unless chosen again.
+            if speech_download::snapshot()["profile"] == "cohere" && lock(&sh.cfg).hearing == "cohere" && !ears::has_cohere_model("cohere") {
+                lock(&sh.cfg).set("hearing", "fast");
+                save(sh, None); send_config(sh);
+            }
+        }
         "ready" => {
             let look = std::fs::read_to_string(sh.dir.join("settings.json")).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v["look"].as_str().map(String::from));
             sh.send(json!({ "t": "init", "provider": *lock(&sh.provider), "muted": sh.muted.load(SeqCst), "history": if sh.local { Vec::new() } else { recent(&sh.dir, 160).into_iter().filter(|h| h["who"] != "did").collect::<Vec<_>>() }, "look": look.unwrap_or_else(|| "new".into()) }));
@@ -154,6 +164,7 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
                 sh.send(json!({"t":"undoable","text":files::last_move()}));
                 return;
             }
+            speech_download::auto(sh.clone());
             let sh = sh.clone();
             std::thread::spawn(move || {
                 login::push(&sh);
@@ -179,6 +190,9 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
         "config" if prefs::names().any(|n| m["k"] == n) => {
             if !prefs::change(sh, m["k"].as_str().unwrap_or(""), &v) {
                 send_config(sh);
+            }
+            if m["k"] == "voice" {
+                if v == "on" { speech_download::auto(sh.clone()); } else { speech_download::cancel(); }
             }
         }
         "folder" => drop(proxy.send_event(Ev::Folder)),
@@ -207,6 +221,7 @@ fn handle(sh: &Arc<Shared>, proxy: &EventLoopProxy<Ev>, m: &Value) {
                 save(sh, None);
                 match key {
                     "hearing" => {
+                        if v == "fast" { speech_download::cancel(); }
                         let sh = sh.clone();
                         std::thread::spawn(move || start_ears(&sh));
                     }
@@ -281,7 +296,7 @@ fn send_access(sh: &Shared) {
 pub fn send_config(sh: &Shared) {
     let shortcuts: std::collections::BTreeMap<_, _> = keys::OWN.iter().map(|k| (k, keys::said(lock(&sh.cfg).more.get(k)))).collect();
     let list = |all: Vec<(String, String)>| all.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<Value>>();
-    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano") }));
+    sh.send(json!({ "t": "config", "local": sh.local, "localAvailable": local::AVAILABLE, "v": lock(&sh.cfg).json(), "shortcuts": shortcuts, "rules": lock(&sh.orders).kept(), "facts": memory::facts(), "claude": list(brain::claude_models()), "codex": list(brain::codex_models()), "codex_default": brain::codex_default(), "codex_fast": brain::codex_fast(), "cohere": ears::has_cohere_model("cohere"), "nano": ears::has_cohere_model("nano"), "cohereRuntime": ears::has_cohere_runtime(), "speechDownload": speech_download::snapshot() }));
 }
 
 // Starts what does not run yet. One at a time: a choice changed twice in a row would leave a server behind.
@@ -808,6 +823,7 @@ fn main() {
             }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } if window_id == window.id() => window.set_visible(false),
             Event::LoopDestroyed => {
+                speech_download::shutdown();
                 sh.deafen();
                 let _ = record::stop();
                 engine::end_started();

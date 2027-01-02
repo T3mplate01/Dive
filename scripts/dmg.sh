@@ -13,7 +13,7 @@ case "$mode" in
     ;;
   --preview)
     export DIVE_SIGN_ID=-
-    export DIVE_COHERE=${DIVE_COHERE:-0}
+    export DIVE_COHERE=${DIVE_COHERE:-1}
     suffix="-preview"
     ;;
   *) echo "Use --preview or --release" >&2; exit 2 ;;

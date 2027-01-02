@@ -100,7 +100,7 @@ impl Config {
             fast_mode: "off".into(),
             effort: "low".into(),
             words: MOST,
-            hearing: "fast".into(),
+            hearing: "cohere".into(),
             listen: "smart".into(),
             speed: "balanced".into(),
             instructions: String::new(),
@@ -4299,8 +4299,9 @@ pub mod tests {
         assert!(system(9, "", Who::Claude).contains(&format!("(\"in {browser}\"), write `> open URL in {browser}`.")));
         assert!(!system(9, "", Who::Claude).contains("`do`: ") && !system(9, "", Who::Claude).contains("in one `do`"));
         assert_eq!(c.speed, "balanced");
-        assert_eq!((c.hearing.as_str(), Config::from(&json!({ "hearing": "turbo" })).hearing.as_str()), ("fast", "cohere"));
-        assert!(c.set("hearing", "cohere") && !c.set("hearing", "large") && Config::from(&c.json()).hearing == "cohere");
+        assert_eq!((c.hearing.as_str(), Config::from(&json!({ "hearing": "turbo" })).hearing.as_str()), ("cohere", "cohere"));
+        assert!(!c.set("hearing", "cohere") && !c.set("hearing", "large") && Config::from(&c.json()).hearing == "cohere");
+        assert_eq!(Config::from(&json!({"hearing":"fast"})).hearing, "fast");
         assert!(c.set("hearing", "nano") && !c.set("hearing", "musci") && !c.set("hearing", "ark"));
         assert_eq!(Config::from(&c.json()).hearing, "nano");
         assert!(c.set("hearing", "fast"));

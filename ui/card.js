@@ -5,27 +5,29 @@
 (function () {
   const css = `
 .card{position:absolute;left:0;top:0;--bg:rgba(255,255,255,.96);--fg:#111114;font:400 var(--size,16px)/1.33 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;letter-spacing:-.01em;color:var(--fg);-webkit-font-smoothing:antialiased;pointer-events:auto;cursor:default}
-.card .body{position:absolute;left:0;top:0;background:var(--bg);overflow:hidden;box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 2px 10px rgba(0,0,0,.12);transition:background-color .3s}
+.card .body{position:absolute;left:0;top:0;background:var(--bg);overflow:hidden;box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 4px 14px rgba(22,27,45,.17);transition:background-color .24s cubic-bezier(.22,.82,.22,1)}
 .card .flow{position:absolute;white-space:pre-wrap;overflow-wrap:break-word;width:max-content;user-select:text;-webkit-user-select:text}
 .card .rest{color:transparent}
 .card .dot,.card .tail{position:absolute;left:0;top:0;border-radius:50%;will-change:transform}
 .card .dot{background:var(--fg);transition:background-color .3s}
-.card .tail{background:var(--bg);box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 2px 8px rgba(0,0,0,.1);transition:background-color .3s}
-.card .x{position:absolute;left:-7px;top:-7px;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#e8e8ed;color:#3a3a3c;box-shadow:0 1px 4px rgba(0,0,0,.25);font:600 10px/18px -apple-system,sans-serif;text-align:center;cursor:pointer;opacity:0;transition:opacity .15s;z-index:2}
+.card .tail{background:var(--bg);box-shadow:0 0 0 .5px rgba(0,0,0,.07),0 3px 10px rgba(22,27,45,.15);transition:background-color .24s cubic-bezier(.22,.82,.22,1)}
+.card .x{position:absolute;left:-7px;top:-7px;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#e8e8ed;color:#3a3a3c;box-shadow:0 1px 4px rgba(0,0,0,.25);font:600 10px/18px -apple-system,sans-serif;text-align:center;cursor:pointer;opacity:0;transition:opacity .15s,background-color .12s,transform .12s;z-index:2}
 .card.rb .body,.card.rb .tail{background:linear-gradient(90deg,#d3222c,#e06c00,#b98a00,#1a8f45,#1d5fe0,#5b3fd6,#a52bd0)}
 .card.cb .body,.card.cb .tail,.card.cf .dot{animation:card-cycle 9s linear infinite;animation-delay:var(--at)}
 .card.cf .flow{animation:card-ink 9s linear infinite;animation-delay:var(--at)}
 .card.rf .txt{background:linear-gradient(90deg,#d3222c,#e06c00,#b98a00,#1a8f45,#1d5fe0,#5b3fd6,#a52bd0);-webkit-background-clip:text;color:transparent}
 @keyframes card-cycle{0%,100%{background-color:#d3222c}16%{background-color:#c96200}33%{background-color:#1a8f45}50%{background-color:#0d8a94}66%{background-color:#1d5fe0}83%{background-color:#8a35d0}}
 @keyframes card-ink{0%,100%{color:#d3222c}16%{color:#c96200}33%{color:#1a8f45}50%{color:#0d8a94}66%{color:#1d5fe0}83%{color:#8a35d0}}
-.card:hover .x,.card .x:focus-visible{opacity:1}`;
+.card:hover .x,.card .x:focus-visible{opacity:1}
+.card .x:hover{background:#f5f2ff;transform:scale(1.05)}.card .x:active{transform:scale(.92)}
+@media(prefers-reduced-motion:reduce){.card *{animation:none!important;transition:none!important}}`;
   if (!document.getElementById("card-css")) {
     const s = document.createElement("style");
     s.id = "card-css";
     s.textContent = css;
     document.head.append(s);
   }
-  const IN = 50, GROW = 170, SWEEP = 40, LEAD = 1, RATE = 130, END_WAIT = 120, END = 240, WIPE = 150;
+  const IN = 65, GROW = 180, SWEEP = 40, LEAD = 1, RATE = 170, END_WAIT = 90, END = 220, WIPE = 160;
   const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -76,7 +78,7 @@
         if (!born) born = performance.now();
         if (o.calm) n = target.length;
       },
-      wipe(now) { if (!wipeAt) wipeAt = now || performance.now() },
+      wipe(now) { if (o.calm) { gone = true; el.remove(); return } if (!wipeAt) wipeAt = now || performance.now() },
       style(bg, fg, px) {
         if (px) sized(px);
         const own = v => v === "rainbow" || v === "cycle";
@@ -142,7 +144,7 @@
         // Size of the round shape while it fades in: a small circle that grows, then stretches into the card.
         const a = Math.min(1, age / IN), g = ease((age - IN) / (GROW - IN));
         const round = o.calm ? H : age < IN ? lerp(.3, .42, a) * H : age < GROW - SWEEP ? lerp(.42, .66, g) * H : H;
-        const tailOut = doneAt ? ease((now - doneAt - END_WAIT) / END) : 0;
+        const tailOut = doneAt ? (o.calm ? 1 : ease((now - doneAt - END_WAIT) / END)) : 0;
         const start = H / 2, sweep = moving && n < 0 ? ease(1 + n / LEAD) : 1;
         const cx = !moving ? start : lerp(start, PX + x + AFTER + D / 2, n < 0 ? sweep : 1);
         const cy = !moving ? start : PY + y;
@@ -184,3 +186,4 @@
     return card;
   };
 })();
+
