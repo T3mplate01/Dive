@@ -321,6 +321,47 @@ pub fn leads(name: &str) -> Option<((f64, f64), String)> {
     (mcp::dry() || ax::at(at.0, at.1).0.iter().any(|n| t.names.contains(n))).then(|| (at, t.names[0].clone()))
 }
 
+// A screenshot alone doesn't change the hit test. Check again, but don't
+// send another click until the target is actually reachable.
+#[derive(PartialEq)]
+struct Blocked {
+    app: String,
+    title: String,
+    at: [f64; 4],
+    over: Vec<String>,
+}
+
+static BLOCKED: Mutex<Option<Blocked>> = Mutex::new(None);
+
+pub fn new_order() {
+    *lock(&BLOCKED) = None;
+}
+
+fn clear_path(blocked: &mut Option<Blocked>, app: &str, target: &Thing, over: &[String]) -> Result<(), String> {
+    if over.iter().any(|a| target.names.contains(a)) {
+        *blocked = None;
+        return Ok(());
+    }
+    let hit = Blocked { app: app.into(), title: target.names[0].clone(), at: target.at, over: over.to_vec() };
+    if blocked.as_ref() == Some(&hit) {
+        return Err("Not clicked: still covered. Use a different operation or ask the user. Do not retry this click.".into());
+    }
+    *blocked = Some(hit);
+    Err(format!("Not clicked: something else lies over \"{}\". Use another operation or wait for the obstruction to clear.", one_line(&target.names[0], 60)))
+}
+
+#[cfg(test)]
+#[test]
+fn covered_click_needs_a_change() {
+    let mut blocked = None;
+    let mut target = Thing { names: vec!["Atlas".into()], at: [10., 10., 40., 20.], what: What::Tab, path: vec![], value: String::new(), el: None };
+    assert!(clear_path(&mut blocked, "Comet", &target, &["Overlay".into()]).is_err());
+    assert!(clear_path(&mut blocked, "Comet", &target, &["Overlay".into()]).is_err());
+    assert!(clear_path(&mut blocked, "Comet", &target, &["Atlas".into()]).is_ok());
+    target.at[0] += 20.;
+    assert!(clear_path(&mut blocked, "Comet", &target, &["Atlas".into()]).is_ok());
+}
+
 // Looks up again, right before the click, what a number or a name stands for: the middle of it and its name.
 pub fn find(n: Option<usize>, name: &str) -> Result<((f64, f64), String), String> {
     let (n, name) = match n {
@@ -360,8 +401,8 @@ pub fn find(n: Option<usize>, name: &str) -> Result<((f64, f64), String), String
     // For what the next step asks about it. No list has a number 0.
     lock(&KNOWN).1.push_back((0, t.clone()));
     // Something else may lie over it.
-    if !mcp::dry() && !ax::at(at.0, at.1).0.iter().any(|a| t.names.contains(a)) && t.what != What::Field && !(t.what == What::Row && ax::reaches(&t, at)) {
-        return Err(format!("Not clicked: something else lies over \"{}\". Take a screenshot and look again", one_line(&title, 60)));
+    if !mcp::dry() && t.what != What::Field && !(t.what == What::Row && ax::reaches(&t, at)) {
+        clear_path(&mut lock(&BLOCKED), &r.app, &t, &ax::at(at.0, at.1).0)?;
     }
     Ok((at, title))
 }

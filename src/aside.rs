@@ -116,7 +116,7 @@ fn chatgpt(sh: &Shared, ask: &str, stop: &AtomicBool) -> Result<String, String> 
     let work = sh.dir.join("work").join(format!("aside-{}", engine::now()));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let cfg: Config = lock(&sh.cfg).clone();
-    let r = brain::codex(&work, ask, &[], &cfg, true, &|| stop.load(SeqCst), &|| false, &mut |_| {});
+    let r = brain::codex(&work, ask, &[], &cfg, None, &|| stop.load(SeqCst), &|| false, &mut |_| {});
     let _ = std::fs::remove_dir_all(&work);
     r
 }
